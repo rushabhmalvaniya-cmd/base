@@ -1,12 +1,9 @@
-<!-- commands for creating a backend folder & its structure. -->
-mkdir backend
-cd backend
-npm init -y
-mkdir controllers routes models
-type nul > app.js
-type nul > .env
-type nul > .gitignore
+mkdir backend & cd backend
 
-<!-- library installed -->
-npm install express dotenv cors mongoose morgan
-npm install --save-dev nodemon
+npm init -y
+npm install express mongoose dotenv cors
+npm install -D nodemon
+
+mkdir controllers routes models
+type nul > app.js && type nul > .env && type nul > .gitignore
+type nul > controllers\healthController.js && type nul > routes\healthRoutes.js

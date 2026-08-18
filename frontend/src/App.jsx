@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import Items from './page/Items';
 
 function App() {
@@ -9,3 +10,17 @@ function App() {
 }
 
 export default App;
+=======
+import HealthStatus from './HealthStatus'
+
+function App() {
+
+  return (
+  <>
+  <HealthStatus />
+  </>
+  )
+}
+
+export default App
+>>>>>>> 769a184 (base layer for backend & frontend)

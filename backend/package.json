@@ -1,22 +1,38 @@
 {
   "name": "backend",
   "version": "1.0.0",
+<<<<<<< HEAD
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node app.js",
     "dev": "nodemon app.js"
+=======
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "nodemon app.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+>>>>>>> 769a184 (base layer for backend & frontend)
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
+<<<<<<< HEAD
   "description": "",
+=======
+  "type": "commonjs",
+>>>>>>> 769a184 (base layer for backend & frontend)
   "dependencies": {
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+<<<<<<< HEAD
     "mongoose": "^9.9.3",
     "morgan": "^1.11.0"
+=======
+    "mongoose": "^9.9.3"
+>>>>>>> 769a184 (base layer for backend & frontend)
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
