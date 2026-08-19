@@ -14,3 +14,6 @@ Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
 
 # OR bypass policy for current session only
 Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
+
+<!-- after base install axios -->
+npm install axios
