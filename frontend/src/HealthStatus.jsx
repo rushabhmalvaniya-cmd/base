@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getHealth } from '../services/healthService';
+import { getHealth } from '@/services/healthService';
 
 function HealthStatus() {
   const [health, setHealth] = useState(null);
