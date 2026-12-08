@@ -1,4 +1,4 @@
-import api from './api';
+import api from '../api';
 
 // GET all items
 export const getItems = () => api.get('/items');
