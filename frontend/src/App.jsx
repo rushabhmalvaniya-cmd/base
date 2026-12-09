@@ -6,6 +6,9 @@ import DashboardLayout from '@/components/dashboard/DashboardLayout';
 import DashboardHome from '@/pages/dashboard/DashboardHome';
 import RolePage from '@/pages/dashboard/RolePage';
 // import Items from './page/Items';
+import { ThemeProvider } from "@/components/theme-provider"
+import Profile from './pages/Profile';
+
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -14,6 +17,8 @@ function RootRedirect() {
 
 function App() {
   return (
+     <ThemeProvider defaultTheme="dark" storageKey="BORUS-ui-theme">
+
     <BrowserRouter>
       <AuthProvider>
         <main>
@@ -21,7 +26,7 @@ function App() {
           <Routes>
             <Route path="/" element={<RootRedirect />} />
             <Route path="/login" element={<Login />} />
-            {/* <Route path="/items" element={<Items />} /> */}
+            <Route path="/profile" element={<Profile />} />
 
             {/* one layout for all roles: /student, /mentor, /guide, /supervisor, /admin, /superadmin */}
             <Route path="/:role" element={<DashboardLayout />}>
@@ -33,6 +38,8 @@ function App() {
         </main>
       </AuthProvider>
     </BrowserRouter>
+     </ThemeProvider>
+
   );
 }
 
