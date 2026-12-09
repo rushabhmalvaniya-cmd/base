@@ -27,9 +27,18 @@ export function AuthProvider({ children }) {
     setAuth(null);
   }, []);
 
+  const updateUser = useCallback((patch) => {
+    setAuth((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, user: { ...prev.user, ...patch } };
+      localStorage.setItem(KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
-      value={{ user: auth?.user ?? null, token: auth?.token ?? null, login, logout }}
+      value={{ user: auth?.user ?? null, token: auth?.token ?? null, login, logout, updateUser }}
     >
       {children}
     </AuthContext.Provider>

@@ -51,7 +51,7 @@ export default function AppSidebar({ user, onLogout }) {
         <SidebarGroup>
           <SidebarGroupLabel>Menu</SidebarGroupLabel>
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className='space-y-1'>
               {items.map((item) => (
                 <SidebarMenuItem key={item.slug || 'home'}>
                   <SidebarMenuButton

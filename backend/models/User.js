@@ -10,6 +10,14 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ROLES, default: 'student' },
     isActive: { type: Boolean, default: true },
+    university: { type: String, trim: true, default: '' },
+    institutionType: { type: String, trim: true, default: '' },
+    phone: { type: String, trim: true, default: '' },
+    address: { type: String, trim: true, default: '' },
+    city: { type: String, trim: true, default: '' },
+    state: { type: String, trim: true, default: '' },
+    pincode: { type: String, trim: true, default: '' },
+    collegeEmail: { type: String, trim: true, lowercase: true, default: '' },
   },
   { timestamps: true }
 );

@@ -6,7 +6,23 @@ const sign = (user) =>
     expiresIn: process.env.JWT_EXPIRES_IN || '7d',
   });
 
-const publicUser = (u) => ({ id: u._id, name: u.name, email: u.email, role: u.role });
+const publicUser = (u) => ({
+  id: u._id,
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  university: u.university,
+  institutionType: u.institutionType,
+  phone: u.phone,
+  address: u.address,
+  city: u.city,
+  state: u.state,
+  pincode: u.pincode,
+  collegeEmail: u.collegeEmail,
+});
+
+// only these can be changed by the user themselves
+const EDITABLE = ['name', 'email', 'phone', 'address', 'city', 'state', 'pincode', 'collegeEmail'];
 
 exports.login = async (req, res) => {
   try {
@@ -25,6 +41,29 @@ exports.login = async (req, res) => {
 };
 
 exports.me = (req, res) => res.json({ user: publicUser(req.user) });
+
+// logged-in user edits their own profile
+exports.updateMe = async (req, res) => {
+  try {
+    const updates = {};
+    for (const key of EDITABLE) {
+      if (typeof req.body[key] === 'string') updates[key] = req.body[key].trim();
+    }
+    if ('name' in updates && !updates.name) {
+      return res.status(400).json({ message: 'Name cannot be empty' });
+    }
+    if ('email' in updates && !updates.email) {
+      return res.status(400).json({ message: 'Email cannot be empty' });
+    }
+    const user = await User.findByIdAndUpdate(req.user._id, updates, {
+      new: true,
+      runValidators: true,
+    });
+    res.json({ user: publicUser(user) });
+  } catch (err) {
+    res.status(400).json({ message: err.code === 11000 ? 'Email already exists' : err.message });
+  }
+};
 
 // admin / superadmin creates users
 exports.register = async (req, res) => {

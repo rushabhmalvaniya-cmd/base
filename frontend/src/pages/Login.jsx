@@ -124,8 +124,14 @@ export default function Login() {
             </FieldGroup>
 
             <div className="flex flex-col gap-4 pt-2">
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? 'Signing in...' : 'Continue'}
+                         <Button
+                type="submit"
+                className="w-full"
+                state={loading ? 'loading' : error ? 'error' : 'idle'}
+                loadingText="Signing in..."
+                errorText="Try again"
+              >
+                Continue
               </Button>
               <p className="text-center text-xs text-muted-foreground">
                 New here?{' '}
