@@ -72,7 +72,7 @@ export default function AppSidebar({ user, onLogout }) {
         </div>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Log out" onClick={onLogout}>
+            <SidebarMenuButton variant="outline" tooltip="Log out" onClick={onLogout}>
               <LogOut />
               <span>Log out</span>
             </SidebarMenuButton>
