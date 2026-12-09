@@ -22,6 +22,10 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// indexes for the user list (filter by role/status, newest first)
+userSchema.index({ role: 1, isActive: 1, createdAt: -1 });
+userSchema.index({ createdAt: -1, _id: -1 });
+
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 10);
