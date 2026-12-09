@@ -26,11 +26,11 @@ function App() {
           <Routes>
             <Route path="/" element={<RootRedirect />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/profile" element={<Profile />} />
 
             {/* one layout for all roles: /student, /mentor, /guide, /supervisor, /admin, /superadmin */}
             <Route path="/:role" element={<DashboardLayout />}>
               <Route index element={<DashboardHome />} />
+              <Route path="profile" element={<Profile />} />
               {/* put real pages ABOVE this line, e.g. <Route path="logs" element={<Logs />} /> */}
               <Route path=":page" element={<RolePage />} />
             </Route>

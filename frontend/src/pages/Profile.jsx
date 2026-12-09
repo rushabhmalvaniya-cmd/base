@@ -1,96 +1,161 @@
-import { useEffect, useState } from 'react';
-import { Moon, Sun } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, Info } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useTheme } from '@/components/theme-provider';
+import { Switch } from '@/components/ui/switch';
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card';
+import PageHeader from '@/components/PageHeader';
+import SyncButton from '@/components/SyncButton';
 import { ROLE_LABELS } from '@/config/roles';
+
+function CopyValue({ value, underline = false }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* clipboard blocked: ignore */
+    }
+  };
+
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button
+        type="button"
+        onClick={copy}
+        aria-label="Copy"
+        className="text-muted-foreground transition-colors hover:text-foreground"
+      >
+        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+      <span className={underline ? 'underline underline-offset-4' : undefined}>
+        {value}
+      </span>
+    </span>
+  );
+}
 
 export default function Profile() {
   const { user } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const [syncing, setSyncing] = useState(false);
+  const [lastSynced, setLastSynced] = useState(null);
 
-  // Initialize theme from <html> class or localStorage
-  const [isDark, setIsDark] = useState(() =>
-    typeof window !== 'undefined'
-      ? document.documentElement.classList.contains('dark')
-      : false
-  );
+  const isDark =
+    theme === 'dark' ||
+    (theme === 'system' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-    } else {
-      root.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
+  // dummy sync: replace the timeout with your real API call
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      setLastSynced(new Date());
+    } finally {
+      setSyncing(false);
     }
-  }, [isDark]);
+  };
 
-  // Basic student details list (falls back cleanly if fields are optional)
-  const studentDetails = [
-    { label: 'Full Name', value: user?.name || '—' },
-    { label: 'Email Address', value: user?.email || '—' },
-    { label: 'Role', value: ROLE_LABELS[user?.role] || user?.role || 'Student' },
-    { label: 'Student ID', value: user?.studentId || user?.id || '—' },
-    { label: 'Department', value: user?.department || '—' },
-    { label: 'Batch / Year', value: user?.batch || '—' },
-    { label: 'Phone', value: user?.phone || '—' },
+  const dash = (v) => v || '—';
+
+  const rows = [
+    { label: 'Name', value: dash(user?.name) },
+    {
+      label: 'Email',
+      value: user?.email ? <CopyValue value={user.email} underline /> : '—',
+    },
+    { label: 'Role', value: ROLE_LABELS[user?.role] || dash(user?.role) },
+    { label: 'University', value: dash(user?.university) },
+    {
+      label: 'Plan',
+      value: (
+        <span className="inline-flex items-center gap-2">
+          <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+            {dash(user?.plan)}
+          </span>
+          <button type="button" className="text-xs hover:underline">
+            View plans
+          </button>
+        </span>
+      ),
+    },
+    { label: 'Institution type', value: dash(user?.institutionType) },
+    { label: 'Address', value: dash(user?.address) },
+    { label: 'City', value: dash(user?.city) },
+    { label: 'State', value: dash(user?.state) },
+    { label: 'Pincode', value: dash(user?.pincode) },
+    {
+      label: 'Phone',
+      value: user?.phone ? <CopyValue value={user.phone} /> : '—',
+    },
+    { label: 'College email', value: dash(user?.collegeEmail) },
+    { label: 'Website', value: dash(user?.website) },
+    {
+      label: 'Dark mode',
+      value: (
+        <Switch
+          checked={isDark}
+          onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
+          aria-label="Toggle dark mode"
+        />
+      ),
+    },
   ];
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-6 p-6">
-      {/* Header + Dark/Light Mode Switch */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Profile</h1>
-          <p className="text-sm text-muted-foreground">
-            Account details and appearance preferences
-          </p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setIsDark((prev) => !prev)}
-          className="gap-2"
-        >
-          {isDark ? (
-            <>
-              <Sun className="h-4 w-4" />
-              <span>Light Mode</span>
-            </>
-          ) : (
-            <>
-              <Moon className="h-4 w-4" />
-              <span>Dark Mode</span>
-            </>
-          )}
-        </Button>
-      </div>
-
-      {/* Student Data List View */}
-      <Card className="shadow-xs">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-medium">
-            Student Information
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <dl className="divide-y divide-border">
-            {studentDetails.map((item) => (
-              <div
-                key={item.label}
-                className="flex flex-col justify-between gap-1 px-6 py-3.5 sm:flex-row sm:items-center"
+    <div className="space-y-4">
+      <PageHeader
+        title="My account"
+        description="Your details. Ask your administrator if something needs to change."
+        actions={
+          <>
+            <HoverCard>
+              <HoverCardTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="About syncing"
+                    className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  />
+                }
               >
-                <dt className="text-sm text-muted-foreground">{item.label}</dt>
-                <dd className="text-sm font-medium text-foreground">
-                  {item.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
+                <Info className="h-4 w-4" />
+              </HoverCardTrigger>
+              <HoverCardContent>
+                <p className="font-medium">Sync account</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Pulls the latest details from your institution.
+                </p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Last synced:{' '}
+                  {lastSynced ? lastSynced.toLocaleTimeString() : 'not yet'}
+                </p>
+              </HoverCardContent>
+            </HoverCard>
+            <SyncButton onClick={handleSync} syncing={syncing} />
+          </>
+        }
+      />
+
+      <dl className="divide-y divide-border">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="flex items-center justify-between gap-4 py-3 text-sm"
+          >
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="text-right font-medium">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
