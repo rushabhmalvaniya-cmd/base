@@ -210,11 +210,11 @@ podFormOpen: form.podFormOpen,
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <Checkbox checked={form.podFormOpen} onCheckedChange={(on) => set({ podFormOpen: on })} />
-                  Form link open
+                  Students can create pods
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <Checkbox checked={form.podEditOpen} onCheckedChange={(on) => set({ podEditOpen: on })} />
-                  Students can edit their pod
+                  Students can edit their pod (default for all pods)
                 </label>
               </div>
             )}

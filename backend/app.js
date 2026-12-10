@@ -10,6 +10,7 @@ const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const cohortRoutes = require('./routes/cohortRoutes');
 const projectRoutes = require('./routes/projectRoutes');
+const publicPodRoutes = require('./routes/publicPodRoutes');
 const { protect } = require('./middleware/auth');
 const requireFeature = require('./middleware/requireFeature');
 
@@ -36,6 +37,7 @@ app.get('/', (req, res) => {
 });
 
 // Mount routes
+app.use('/api/public/pod-form', publicPodRoutes); // public: no login
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 // modules inside a cohort: add one line per module (submissions, marks, ...)

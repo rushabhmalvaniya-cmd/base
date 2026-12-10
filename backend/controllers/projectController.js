@@ -22,11 +22,41 @@ const loadMembers = async (cohortId) => {
   return new Map((c?.members || []).map((m) => [String(m.user), m]));
 };
 
-// admin, staff of the cohort, or the student who created it
-const canEdit = (req, p) =>
-  ADMIN_ROLES.includes(req.user.role) ||
-  (req.cohortRole && req.cohortRole !== 'student') ||
-  (req.cohort.podEditOpen === true && String(p.createdBy) === String(req.user._id));
+const EDIT_FLAGS = ['title', 'description', 'members', 'details', 'remove'];
+
+const isStaffUser = (req) =>
+  ADMIN_ROLES.includes(req.user.role) || (!!req.cohortRole && req.cohortRole !== 'student');
+
+// the pod's switches as plain booleans (enabled: true / false / null = cohort default)
+const publicStudentEdit = (p) => {
+  const s = p.studentEdit || {};
+  return {
+    enabled: typeof s.enabled === 'boolean' ? s.enabled : null,
+    title: s.title !== false,
+    description: s.description !== false,
+    members: s.members !== false,
+    details: s.details !== false,
+    remove: s.remove === true,
+  };
+};
+
+// what may THIS student change on THIS pod? (staff are never limited)
+const studentRules = (req, p) => {
+  const none = { enabled: false, title: false, description: false, members: false, details: false, remove: false };
+  const isMine = (p.members || []).some((m) => String(m._id ?? m) === String(req.user._id));
+  if (!isMine) return none;
+  const s = publicStudentEdit(p);
+  const enabled = s.enabled ?? req.cohort.podEditOpen === true;
+  return enabled ? { ...s, enabled: true } : none;
+};
+
+const canEdit = (req, p) => {
+  if (isStaffUser(req)) return true;
+  const r = studentRules(req, p);
+  return r.enabled && (r.title || r.description || r.members || r.details);
+};
+
+const canDelete = (req, p) => isStaffUser(req) || studentRules(req, p).remove;
 
 const toRow = (p, map, req) => ({
   id: String(p._id),
@@ -49,22 +79,35 @@ const toRow = (p, map, req) => ({
     role: map.get(String(u._id))?.role || '',
   })),
   canEdit: canEdit(req, p),
+  canDelete: canDelete(req, p),
+  rules: isStaffUser(req) ? null : studentRules(req, p), // what a student may change (null for staff)
+  studentEdit: isStaffUser(req) ? publicStudentEdit(p) : undefined, // switches, shown to staff only
   createdAt: p.createdAt,
 });
 
 // validates the body against the cohort's real members
+// validates the body against the cohort's real members.
+// A student editing an existing pod: every field staff locked keeps its stored value,
+// whatever the request contains.
 const buildFields = (req, map, existing) => {
-  const title = String(req.body.title ?? '').trim().slice(0, 150);
-  if (!title) return { error: 'Title is required' };
-
-  const isStudent = req.cohortRole === 'student';
+  const isStudent = !isStaffUser(req);
+  const rules = isStudent && existing ? studentRules(req, existing) : null; // null = nothing locked
+  const allow = (k) => !rules || rules[k];
   const me = String(req.user._id);
 
-  let members = ids(req.body.members).filter((id) => {
-    const m = map.get(id);
-    return m && m.role === 'student' && m.status !== 'withdrawn';
-  });
-  if (isStudent && !members.includes(me)) members.unshift(me);
+  const title = allow('title') ? String(req.body.title ?? '').trim().slice(0, 150) : existing.title;
+  if (!title) return { error: 'Title is required' };
+
+  let members;
+  if (allow('members')) {
+    members = ids(req.body.members).filter((id) => {
+      const m = map.get(id);
+      return m && m.role === 'student' && m.status !== 'withdrawn';
+    });
+    if (isStudent && !members.includes(me)) members.unshift(me);
+  } else {
+    members = (existing.members || []).map(String);
+  }
 
   // students cannot choose staff; they keep whatever staff the project already has
   const staff = isStudent
@@ -76,10 +119,14 @@ const buildFields = (req, map, existing) => {
 
   return {
     title,
-    description: String(req.body.description ?? '').trim().slice(0, 2000),
+    description: allow('description')
+      ? String(req.body.description ?? '').trim().slice(0, 2000)
+      : existing.description,
     members: members.slice(0, 60),
     staff: staff.slice(0, 20),
-    details: cleanDetails(req.body.details),
+    details: allow('details')
+      ? cleanDetails(req.body.details)
+      : (existing.details || []).map((d) => ({ label: d.label, value: d.value })),
   };
 };
 
@@ -168,11 +215,13 @@ exports.listProjects = async (req, res) => {
 // POST /api/cohorts/:cohortId/projects
 exports.createProject = async (req, res) => {
   try {
-      if (req.cohortRole === 'student') {
-      const token = req.cohort.podFormToken;
-      if (!token || req.body.formToken !== token) {
-        return res.status(403).json({ message: 'Open the form link shared by your staff to create a pod' });
+    if (!isStaffUser(req)) {
+      // students: allowed while the form is open, and only if they are not in a pod yet
+      if (req.cohort.podFormOpen === false) {
+        return res.status(403).json({ message: 'The pod form is closed' });
       }
+      const already = await Project.exists({ cohort: req.cohort._id, members: req.user._id });
+      if (already) return res.status(400).json({ message: 'You are already in a pod' });
     }
     const map = await loadMembers(req.cohort._id);
     const f = buildFields(req, map, null);
@@ -192,13 +241,21 @@ exports.updateProject = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
     const p = await Project.findOne({ _id: req.params.id, cohort: req.cohort._id });
     if (!p) return notFound(res);
-    if (!canEdit(req, p)) return res.status(403).json({ message: 'You cannot edit this' });
+    if (!canEdit(req, p)) {
+      return res.status(403).json({ message: 'Editing is switched off for this pod' });
+    }
 
     const map = await loadMembers(req.cohort._id);
-     const f = buildFields(req, map, p);
+    const f = buildFields(req, map, p);
     if (f.error) return res.status(400).json({ message: f.error });
-    const bad = await podError(req, f.members, p._id);
-    if (bad) return res.status(400).json({ message: bad });
+
+    // pod size / one-pod-per-student only matter when partners can actually change
+    const rules = isStaffUser(req) ? null : studentRules(req, p);
+    if (!rules || rules.members) {
+      const bad = await podError(req, f.members, p._id);
+      if (bad) return res.status(400).json({ message: bad });
+    }
+
     p.set(f);
     await p.save();
     res.json({ project: { id: String(p._id) } });
@@ -213,9 +270,41 @@ exports.deleteProject = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
     const p = await Project.findOne({ _id: req.params.id, cohort: req.cohort._id });
     if (!p) return notFound(res);
-    if (!canEdit(req, p)) return res.status(403).json({ message: 'You cannot delete this' });
+    if (!canDelete(req, p)) return res.status(403).json({ message: 'Deleting is switched off for this pod' });
     await p.deleteOne();
     res.json({ message: 'Deleted' });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// PATCH /api/cohorts/:cohortId/projects/:id/permissions   (staff / admin only)
+// body: { enabled: true|false|null, title?, description?, members?, details?, remove? }
+exports.updatePermissions = async (req, res) => {
+  try {
+    if (!isStaffUser(req)) return res.status(403).json({ message: 'Only staff can change this' });
+    if (!mongoose.isValidObjectId(req.params.id)) return notFound(res);
+    const p = await Project.findOne({ _id: req.params.id, cohort: req.cohort._id }).select('_id');
+    if (!p) return notFound(res);
+
+    const b = req.body || {};
+    const set = {};
+    if ('enabled' in b) {
+      if (b.enabled !== null && typeof b.enabled !== 'boolean') {
+        return res.status(400).json({ message: 'enabled must be true, false or null' });
+      }
+      set['studentEdit.enabled'] = b.enabled;
+    }
+    for (const k of EDIT_FLAGS) {
+      if (!(k in b)) continue;
+      if (typeof b[k] !== 'boolean') return res.status(400).json({ message: `${k} must be true or false` });
+      set[`studentEdit.${k}`] = b[k];
+    }
+    if (!Object.keys(set).length) return res.status(400).json({ message: 'Nothing to change' });
+
+    await Project.updateOne({ _id: p._id }, { $set: set });
+    const fresh = await Project.findById(p._id).select('studentEdit').lean();
+    res.json({ studentEdit: publicStudentEdit(fresh) });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }

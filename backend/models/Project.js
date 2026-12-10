@@ -20,6 +20,16 @@ const projectSchema = new mongoose.Schema(
       default: [],
     },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+
+    // per-pod switch: what the students of THIS pod may change themselves
+    studentEdit: {
+      enabled: { type: Boolean, default: null }, // null = follow the cohort's podEditOpen
+      title: { type: Boolean, default: true },
+      description: { type: Boolean, default: true },
+      members: { type: Boolean, default: true }, // change partners
+      details: { type: Boolean, default: true },
+      remove: { type: Boolean, default: false }, // delete the pod
+    },
   },
   { timestamps: true }
 );

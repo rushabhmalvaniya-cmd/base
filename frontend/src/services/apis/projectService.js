@@ -9,3 +9,6 @@ export const deleteProject = (cohortId, id) => api.delete(`${base(cohortId)}/${i
 
 export const getPodPeople = (cohortId, editing) =>
   api.get(`${base(cohortId)}/people`, { params: editing ? { editing } : {} });
+
+export const updatePodPermissions = (cohortId, id, body) =>
+  api.patch(`${base(cohortId)}/${id}/permissions`, body);

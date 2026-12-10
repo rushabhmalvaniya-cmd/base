@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Link2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Link2, Pencil, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -10,158 +10,160 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
+import PeoplePicker from '@/components/projects/PeoplePicker';
 import { ROLE_LABELS } from '@/config/roles';
 import { useAuth } from '@/context/AuthContext';
-import { createProject, deleteProject, getPodPeople, getProjects, updateProject } from '@/services/apis/projectService';
+import {
+  createProject,
+  deleteProject,
+  getPodPeople,
+  getProjects,
+  updatePodPermissions,
+  updateProject,
+} from '@/services/apis/projectService';
 
-function PeoplePicker({ title, people, value, onChange, min = 0, max = null, locked = [] }) {
-  const out = value.length < min || (max !== null && value.length > max);
-  const [q, setQ] = useState('');
-  const term = q.trim().toLowerCase();
-  const shown = people.filter((p) => `${p.name} ${p.sub}`.toLowerCase().includes(term));
-  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((v) => v !== id));
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">{title}</label>
-        <span className={`text-xs ${out ? 'text-destructive' : 'text-muted-foreground'}`}>
-          {value.length} selected
-          {max !== null && ` · need ${min === max ? min : `${min} to ${max}`}`}
-        </span>
-      </div>
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
-      <ScrollArea className="h-36 rounded-lg border">
-        <ul className="divide-y">
-          {shown.length === 0 && <li className="px-3 py-4 text-center text-sm text-muted-foreground">Nobody found.</li>}
-          {shown.map((p) => (
-            <li key={p.userId}>
-              <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
-                <Checkbox
-                  checked={value.includes(p.userId)}
-                  disabled={
-                    locked.includes(p.userId) || (max !== null && !value.includes(p.userId) && value.length >= max)
-                  }
-                  onCheckedChange={(on) => toggle(p.userId, on)}
-                />
-                <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                <span className="text-xs text-muted-foreground">{p.sub}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </ScrollArea>
-    </div>
-  );
-}
-
-function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, formToken, onSaved }) {
-  const [people, setPeople] = useState({ students: [], staff: [] });
-
-  // who can be picked comes from the server (students only get unassigned classmates, no emails)
-  useEffect(() => {
-    if (!open) return;
-    getPodPeople(cohort.id, project?.id)
-      .then(({ data }) => setPeople(data))
-      .catch(() => {});
-  }, [open, cohort.id, project]);
+/* ------------------------------------------------------------------ */
+/* The form. Mounted fresh every time the dialog opens (see key below), */
+/* so there are no reset effects and no stale data.                     */
+/* Title + description are uncontrolled: typing re-renders nothing.     */
+/* ------------------------------------------------------------------ */
+function PodForm({ cohort, label, project, isStaff, onSaved, onClose }) {
   const { user } = useAuth();
   const podMin = cohort.podMin ?? 1;
   const podMax = cohort.podMax ?? 5;
   const iAmStudent = cohort.members.some((m) => m.userId === user.id && m.role === 'student');
-  const [form, setForm] = useState({ title: '', description: '', members: [], staff: [], details: [] });
+
+  // what a student may change on this pod (null = staff, or a brand-new pod: nothing locked)
+  const rules = project?.rules || null;
+  const can = (k) => !rules || rules[k];
+
+  const titleRef = useRef(null);
+  const descRef = useRef(null);
+
+  const [members, setMembers] = useState(() => project?.members.map((m) => m.userId) ?? (iAmStudent ? [user.id] : []));
+  const [staffIds, setStaffIds] = useState(() => project?.staff.map((s) => s.userId) ?? []);
+  const [details, setDetails] = useState(() => project?.details.map((d) => ({ ...d })) ?? []);
   const [error, setError] = useState('');
 
+  // the people list is only fetched when it will actually be shown
+  const needPeople = can('members');
+  const [people, setPeople] = useState({ students: [], staff: [] });
+  const [ready, setReady] = useState(!needPeople);
   useEffect(() => {
-    if (!open) return;
-    setError('');
-    setForm({
-      title: project?.title ?? '',
-      description: project?.description ?? '',
-      members: project?.members.map((m) => m.userId) ?? (iAmStudent ? [user.id] : []),
-      staff: project?.staff.map((s) => s.userId) ?? [],
-      details: project?.details.map((d) => ({ ...d })) ?? [],
-    });
-  }, [open, project]);
+    if (!needPeople) return;
+    let alive = true;
+    getPodPeople(cohort.id, project?.id)
+      .then(({ data }) => alive && setPeople(data))
+      .catch(() => {})
+      .finally(() => alive && setReady(true));
+    return () => {
+      alive = false;
+    };
+  }, [cohort.id, project?.id, needPeople]);
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const outOfRange = form.members.length < podMin || form.members.length > podMax;
-  const setDetail = (i, patch) =>
-    set({ details: form.details.map((d, idx) => (idx === i ? { ...d, ...patch } : d)) });
+  const students = useMemo(
+    () =>
+      people.students.map((m) => ({
+        userId: m.userId,
+        name: m.name,
+        sub: [m.division, m.rollNumber].filter(Boolean).join('-') || m.enrollmentNo || '',
+      })),
+    [people.students]
+  );
+  const staff = useMemo(
+    () => people.staff.map((m) => ({ userId: m.userId, name: m.name, sub: ROLE_LABELS[m.role] })),
+    [people.staff]
+  );
+  const lockedSelf = useMemo(() => (iAmStudent && !project ? [user.id] : []), [iAmStudent, project, user.id]);
 
-  const students = people.students.map((m) => ({
-    userId: m.userId,
-    name: m.name,
-    sub: [m.division, m.rollNumber].filter(Boolean).join('-') || m.enrollmentNo || '',
-  }));
-  const staff = people.staff.map((m) => ({ userId: m.userId, name: m.name, sub: ROLE_LABELS[m.role] }));
+  const outOfRange = can('members') && (members.length < podMin || members.length > podMax);
+  const setDetail = (i, patch) => setDetails((list) => list.map((d, idx) => (idx === i ? { ...d, ...patch } : d)));
 
   const save = async () => {
     setError('');
-    if (!form.title.trim()) {
+    // locked fields send their stored value (the server ignores them anyway)
+    const body = {
+      title: can('title') ? (titleRef.current?.value ?? '') : (project?.title ?? ''),
+      description: can('description') ? (descRef.current?.value ?? '') : (project?.description ?? ''),
+      members,
+      staff: staffIds,
+      details,
+    };
+    if (!body.title.trim()) {
       setError('Title is required');
       throw new Error('validation');
     }
     try {
-      if (project) await updateProject(cohort.id, project.id, form);
-      else await createProject(cohort.id, { ...form, formToken });
+      if (project) await updateProject(cohort.id, project.id, body);
+      else await createProject(cohort.id, body);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save');
       throw err;
     }
     await onSaved?.();
-    onOpenChange(false);
+    onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{project ? `Edit ${label.toLowerCase()}` : `New ${label.toLowerCase()}`}</DialogTitle>
-          <DialogDescription>
-            {`Pick ${cohort.podMin ?? 1} to ${cohort.podMax ?? 5} students, and add any extra details you want to keep.`}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle>{project ? `Edit ${label.toLowerCase()}` : `New ${label.toLowerCase()}`}</DialogTitle>
+        <DialogDescription>
+          {rules
+            ? 'You can change only the fields your staff have allowed.'
+            : `Pick ${podMin} to ${podMax} students, and add any extra details you want to keep.`}
+        </DialogDescription>
+      </DialogHeader>
 
-        <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+      <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+        {can('title') && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Pod name</label>
             <Input
-              value={form.title}
-              onChange={(e) => set({ title: e.target.value })}
+              ref={titleRef}
+              defaultValue={project?.title ?? ''}
               placeholder="e.g. your project name or research paper title"
             />
           </div>
+        )}
+
+        {can('description') && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Description</label>
             <textarea
+              ref={descRef}
               rows={2}
-              value={form.description}
-              onChange={(e) => set({ description: e.target.value })}
+              defaultValue={project?.description ?? ''}
               className="w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
             />
           </div>
+        )}
 
-          <PeoplePicker
-            title="Students"
-            people={students}
-            value={form.members}
-            onChange={(members) => set({ members })}
-            min={podMin}
-            max={podMax}
-            locked={iAmStudent && !project ? [user.id] : []}
-          />
-          {isStaff && (
-            <PeoplePicker title="Staff" people={staff} value={form.staff} onChange={(s) => set({ staff: s })} />
-          )}
+        {needPeople &&
+          (ready ? (
+            <>
+              <PeoplePicker
+                title="Students"
+                people={students}
+                value={members}
+                onChange={setMembers}
+                min={podMin}
+                max={podMax}
+                locked={lockedSelf}
+              />
+              {isStaff && <PeoplePicker title="Staff" people={staff} value={staffIds} onChange={setStaffIds} />}
+            </>
+          ) : (
+            <p className="py-6 text-center text-sm text-muted-foreground">Loading people…</p>
+          ))}
 
+        {can('details') && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium">Details</label>
-            {form.details.map((d, i) => (
+            {details.map((d, i) => (
               <div key={i} className="flex items-center gap-2">
                 <Input
                   className="w-2/5"
@@ -174,58 +176,148 @@ function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, fo
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Remove detail"
-                  onClick={() => set({ details: form.details.filter((_, idx) => idx !== i) })}
+                  onClick={() => setDetails((list) => list.filter((_, idx) => idx !== i))}
                 >
                   <X />
                 </Button>
               </div>
             ))}
-            <Button variant="outline" size="sm" onClick={() => set({ details: [...form.details, { label: '', value: '' }] })}>
+            <Button variant="outline" size="sm" onClick={() => setDetails((list) => [...list, { label: '', value: '' }])}>
               <Plus data-icon="inline-start" />
               Add detail
             </Button>
           </div>
-        </div>
+        )}
+      </div>
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={save} disabled={outOfRange} loadingText="Saving…" successText="Saved">
-            Save
-          </Button>
-        </DialogFooter>
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button onClick={save} disabled={!ready || outOfRange} loadingText="Saving…" successText="Saved">
+          Save
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+// dlg = { open, project, nonce }: the project stays set while the dialog fades out,
+// and a new nonce remounts PodForm so every open starts clean
+function ProjectDialog({ dlg, onOpenChange, ...rest }) {
+  return (
+    <Dialog open={dlg.open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl">
+        <PodForm key={dlg.nonce} project={dlg.project} onClose={() => onOpenChange(false)} {...rest} />
       </DialogContent>
     </Dialog>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Staff switches for one pod                                          */
+/* ------------------------------------------------------------------ */
+const EDIT_SWITCHES = [
+  ['title', 'Pod name'],
+  ['description', 'Description'],
+  ['members', 'Partners'],
+  ['details', 'Details'],
+  ['remove', 'Delete pod'],
+];
+
+function PermissionsPanel({ cohort, pod, onChanged }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const s = pod.studentEdit;
+  const on = s.enabled ?? cohort.podEditOpen === true;
+
+  // the server is the source of truth: save, then reload (no guessing in the UI)
+  const change = async (patch) => {
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updatePodPermissions(cohort.id, pod.id, patch);
+      await onChanged();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not update');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-md bg-muted/40 p-2.5">
+      <label className="flex items-center justify-between gap-3 text-sm font-medium">
+        <span>
+          Students can edit this pod
+          {s.enabled === null && (
+            <span className="ml-1 text-xs font-normal text-muted-foreground">(cohort default)</span>
+          )}
+        </span>
+        <Switch size="sm" checked={on} disabled={saving} onCheckedChange={(v) => change({ enabled: v })} />
+      </label>
+
+      {on && (
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+          {EDIT_SWITCHES.map(([key, text]) => (
+            <label key={key} className="flex items-center justify-between gap-2 text-sm">
+              {text}
+              <Switch size="sm" checked={s[key]} disabled={saving} onCheckedChange={(v) => change({ [key]: v })} />
+            </label>
+          ))}
+        </div>
+      )}
+
+      {s.enabled !== null && (
+        <button
+          type="button"
+          disabled={saving}
+          className="text-xs text-muted-foreground underline"
+          onClick={() => change({ enabled: null })}
+        >
+          Use cohort default
+        </button>
+      )}
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* The pods card                                                       */
+/* ------------------------------------------------------------------ */
 export default function ProjectsSection({ cohort, myRole, isAdmin }) {
-    const label = 'Pod';
+  const label = 'Pod';
   const isStaff = isAdmin || (!!myRole && myRole !== 'student');
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
+  const [dlg, setDlg] = useState({ open: false, project: null, nonce: 0 });
   const [params, setParams] = useSearchParams();
-  const [formToken, setFormToken] = useState('');
+  const [permOpen, setPermOpen] = useState(null); // id of the pod whose switches are open
 
-  // the shared link carries ?pod=<token>: it opens the form and unlocks "create" for students
+  const openDialog = useCallback(
+    (project = null) => setDlg((d) => ({ open: true, project, nonce: d.nonce + 1 })),
+    []
+  );
+  const onOpenChange = useCallback((o) => {
+    if (!o) setDlg((d) => ({ ...d, open: false }));
+  }, []);
+
+  // old shared links (?pod=<token>) still open the form
   useEffect(() => {
-    const t = params.get('pod');
-    if (!t) return;
-    setFormToken(t);
-    if (isStaff || cohort.podFormOpen !== false) setEditing(null);
+    if (!params.get('pod')) return;
+    if (isStaff || cohort.podFormOpen !== false) openDialog();
     params.delete('pod');
     setParams(params, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // the public form page (no login needed)
   const copyLink = () =>
-    navigator.clipboard.writeText(
-      `${window.location.origin}/student/cohorts/${cohort.id}?pod=${cohort.podFormToken}`
-    );
+    navigator.clipboard.writeText(`${window.location.origin}/pod-form/${cohort.id}/${cohort.podFormToken}`);
 
   const load = useCallback(async () => {
     try {
@@ -244,9 +336,18 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
 
   const remove = async (p) => {
     if (!window.confirm(`Delete "${p.title}"?`)) return;
-    await deleteProject(cohort.id, p.id);
-    await load();
+    try {
+      await deleteProject(cohort.id, p.id);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not delete');
+      return;
+    }
+    await load().catch(() => {});
   };
+
+  // a student with no pod yet can create one (while the form is open); a student already in a pod cannot
+  const noPodYet = !isStaff && items !== null && items.length === 0;
+  const canCreate = noPodYet && cohort.podFormOpen !== false;
 
   return (
     <Card>
@@ -255,9 +356,7 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
           <CardTitle>
             {label}s{items ? ` (${items.length})` : ''}
           </CardTitle>
-          <CardDescription>
-                 {isStaff ? 'All pods in this cohort.' : 'Your pod.'}
-          </CardDescription>
+          <CardDescription>{isStaff ? 'All pods in this cohort.' : 'Your pod.'}</CardDescription>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {isStaff && cohort.podFormToken && (
@@ -266,13 +365,13 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
               Copy form link
             </Button>
           )}
-          {isStaff || (formToken && cohort.podFormOpen !== false) ? (
-            <Button size="sm" onClick={() => setEditing(null)}>
+          {isStaff || canCreate ? (
+            <Button size="sm" onClick={() => openDialog()}>
               <Plus data-icon="inline-start" />
               New {label.toLowerCase()}
             </Button>
-          ) : formToken ? (
-            <span className="text-xs text-muted-foreground">Form closed</span>
+          ) : noPodYet ? (
+            <span className="text-xs text-muted-foreground">Pod form closed</span>
           ) : null}
         </div>
       </CardHeader>
@@ -280,7 +379,11 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
         {error && <p className="text-sm text-destructive">{error}</p>}
         {items?.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            {isStaff ? 'Nothing here yet.' : 'No pod yet. Use the form link shared by your staff to create yours.'}
+            {isStaff
+              ? 'Nothing here yet.'
+              : cohort.podFormOpen !== false
+                ? 'You are not in a pod yet. Click New pod to create yours.'
+                : 'You are not in a pod yet. Pod creation is closed right now.'}
           </p>
         )}
         {items?.map((p) => (
@@ -290,16 +393,28 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
                 <p className="font-medium">{p.title}</p>
                 {p.description && <p className="text-muted-foreground">{p.description}</p>}
               </div>
-              {p.canEdit && (
-                <div className="flex shrink-0">
-                  <Button variant="ghost" size="icon-sm" aria-label="Edit" onClick={() => setEditing(p)}>
+              <div className="flex shrink-0">
+                {isStaff && p.studentEdit && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Student edit settings"
+                    onClick={() => setPermOpen(permOpen === p.id ? null : p.id)}
+                  >
+                    <SlidersHorizontal />
+                  </Button>
+                )}
+                {p.canEdit && (
+                  <Button variant="ghost" size="icon-sm" aria-label="Edit" onClick={() => openDialog(p)}>
                     <Pencil />
                   </Button>
+                )}
+                {p.canDelete && (
                   <Button variant="ghost" size="icon-sm" aria-label="Delete" onClick={() => remove(p)}>
                     <Trash2 />
                   </Button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
             <p>
               <span className="text-muted-foreground">Students: </span>
@@ -310,6 +425,9 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
                 <span className="text-muted-foreground">Staff: </span>
                 {p.staff.map((s) => `${s.name} (${ROLE_LABELS[s.role] ?? s.role})`).join(', ')}
               </p>
+            )}
+            {isStaff && p.studentEdit && permOpen === p.id && (
+              <PermissionsPanel cohort={cohort} pod={p} onChanged={load} />
             )}
             {p.details.length > 0 && (
               <div className="flex flex-wrap gap-2">
@@ -325,13 +443,11 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
       </CardContent>
 
       <ProjectDialog
-        open={editing !== undefined}
-        onOpenChange={(o) => !o && setEditing(undefined)}
+        dlg={dlg}
+        onOpenChange={onOpenChange}
         cohort={cohort}
         label={label}
-        project={editing || null}
         isStaff={isStaff}
-        formToken={formToken}
         onSaved={load}
       />
     </Card>

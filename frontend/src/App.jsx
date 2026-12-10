@@ -11,6 +11,7 @@ import Profile from './pages/Profile';
 import Users from '@/pages/dashboard/Users';
 import Cohorts from '@/pages/dashboard/Cohorts';
 import CohortDetail from '@/pages/dashboard/CohortDetail';
+import PodFormPage from '@/pages/PodFormPage';
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -27,7 +28,8 @@ function App() {
           <HealthStatus />
           <Routes>
             <Route path="/" element={<RootRedirect />} />
-            <Route path="/login" element={<Login />} />
+                      <Route path="/login" element={<Login />} />
+            <Route path="/pod-form/:cohortId/:token" element={<PodFormPage />} />
 
             {/* one layout for all roles: /student, /mentor, /guide, /supervisor, /admin, /superadmin */}
             <Route path="/:role" element={<DashboardLayout />}>
