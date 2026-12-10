@@ -10,11 +10,21 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ROLE_LABELS } from '@/config/roles';
 import { updateCohortMember } from '@/services/apis/cohortService';
 
-export default function MemberDialog({ open, onOpenChange, cohortId, member, onSaved }) {
-  const [form, setForm] = useState({ semester: '', division: '', rollNumber: '', withdrawn: false, note: '' });
+export default function MemberDialog({ open, onOpenChange, cohortId, member, staffRoles = [], onSaved }) {
+  const [form, setForm] = useState({
+    semester: '',
+    division: '',
+    rollNumber: '',
+    withdrawn: false,
+    note: '',
+    role: '',
+  });
   const [error, setError] = useState('');
+  const isStudent = member?.role === 'student';
 
   useEffect(() => {
     if (!open || !member) return;
@@ -25,21 +35,29 @@ export default function MemberDialog({ open, onOpenChange, cohortId, member, onS
       rollNumber: member.rollNumber ?? '',
       withdrawn: member.status === 'withdrawn',
       note: member.statusNote ?? '',
+      role: member.role,
     });
   }, [open, member]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const roleItems = staffRoles.map((r) => ({ value: r, label: ROLE_LABELS[r] ?? r }));
 
   const save = async () => {
     setError('');
     try {
-      await updateCohortMember(cohortId, member.userId, {
-        semester: form.semester,
-        division: form.division,
-        rollNumber: form.rollNumber,
-        status: form.withdrawn ? 'withdrawn' : 'active',
-        statusNote: form.note,
-      });
+      await updateCohortMember(
+        cohortId,
+        member.userId,
+        isStudent
+          ? {
+              semester: form.semester,
+              division: form.division,
+              rollNumber: form.rollNumber,
+              status: form.withdrawn ? 'withdrawn' : 'active',
+              statusNote: form.note,
+            }
+          : { role: form.role }
+      );
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save');
       throw err;
@@ -59,36 +77,63 @@ export default function MemberDialog({ open, onOpenChange, cohortId, member, onS
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Semester</label>
-            <Input value={form.semester} onChange={(e) => set({ semester: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Division</label>
-            <Input value={form.division} onChange={(e) => set({ division: e.target.value })} />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Roll no</label>
-            <Input value={form.rollNumber} onChange={(e) => set({ rollNumber: e.target.value })} />
-          </div>
-        </div>
+        {isStudent ? (
+          <>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Semester</label>
+                <Input value={form.semester} onChange={(e) => set({ semester: e.target.value })} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Division</label>
+                <Input value={form.division} onChange={(e) => set({ division: e.target.value })} />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Roll no</label>
+                <Input value={form.rollNumber} onChange={(e) => set({ rollNumber: e.target.value })} />
+              </div>
+            </div>
 
-        <label className="flex cursor-pointer items-start gap-3">
-          <Checkbox className="mt-0.5" checked={form.withdrawn} onCheckedChange={(on) => set({ withdrawn: on })} />
-          <span className="space-y-1">
-            <span className="block text-sm leading-none font-medium">Withdrawn / did not continue</span>
-            <span className="block text-xs text-muted-foreground">
-              Kept for history, left out of new grading and attendance.
-            </span>
-          </span>
-        </label>
-        {form.withdrawn && (
-          <Input
-            value={form.note}
-            onChange={(e) => set({ note: e.target.value })}
-            placeholder="Reason (optional)"
-          />
+            <label className="flex cursor-pointer items-start gap-3">
+              <Checkbox
+                className="mt-0.5"
+                checked={form.withdrawn}
+                onCheckedChange={(on) => set({ withdrawn: on })}
+              />
+              <span className="space-y-1">
+                <span className="block text-sm leading-none font-medium">Withdrawn / did not continue</span>
+                <span className="block text-xs text-muted-foreground">
+                  Kept for history, left out of new grading and attendance.
+                </span>
+              </span>
+            </label>
+            {form.withdrawn && (
+              <Input
+                value={form.note}
+                onChange={(e) => set({ note: e.target.value })}
+                placeholder="Reason (optional)"
+              />
+            )}
+          </>
+        ) : (
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Role in this cohort</label>
+            <Select items={roleItems} value={form.role} onValueChange={(v) => set({ role: v })}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {roleItems.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Only this cohort changes. Their account role stays the same.
+            </p>
+          </div>
         )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}

@@ -19,7 +19,9 @@ export default function DashboardLayout() {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to="/login" replace state={{ from: window.location.pathname + window.location.search }} />;
+  }
   // wrong or unknown role in the URL -> send them to their own dashboard
   if (!NAV[role] || role !== user.role) {
     return <Navigate to={`/${user.role}`} replace />;

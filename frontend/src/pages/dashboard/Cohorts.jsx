@@ -11,6 +11,7 @@ import FeatureBadges from '@/components/cohorts/FeatureBadges';
 import { useAuth } from '@/context/AuthContext';
 import { ROLE_LABELS } from '@/config/roles';
 import { deleteCohort, getCohorts, getMyCohorts } from '@/services/apis/cohortService';
+import { cohortTypeShort } from '@/config/cohort';
 
 const Chips = ({ roles = [] }) => (
   <div className="flex flex-wrap gap-1">
@@ -47,7 +48,10 @@ function AdminCohorts() {
       cell: (c) => (
         <Link to={`/${user.role}/cohorts/${c.id}`} className="font-medium hover:underline">
           {c.name}
-          {c.academicYear && <span className="ml-2 text-xs text-muted-foreground">{c.academicYear}</span>}
+              {c.academicYear && <span className="ml-2 text-xs text-muted-foreground">{c.academicYear}</span>}
+          {cohortTypeShort(c.type) && (
+            <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">{cohortTypeShort(c.type)}</span>
+          )}
         </Link>
       ),
     },

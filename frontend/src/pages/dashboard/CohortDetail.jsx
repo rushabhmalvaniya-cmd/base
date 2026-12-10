@@ -1,26 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, FileSpreadsheet, Minus, Pencil, UserCog, UserMinus, UserPlus } from 'lucide-react';
-import PageHeader from '@/components/PageHeader';
+import { ArrowLeft, Check, Copy, FileSpreadsheet, Minus, Pencil, UserCog, UserMinus, UserPlus,X } from 'lucide-react';import PageHeader from '@/components/PageHeader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import CohortForm from '@/components/cohorts/CohortForm';
 import ImportStudentsDialog from '@/components/cohorts/ImportStudentsDialog';
+import CopyMembersDialog from '@/components/cohorts/CopyMembersDialog';
+import ProjectsSection from '@/components/projects/ProjectsSection';
 import MemberDialog from '@/components/cohorts/MemberDialog';
 import { useAuth } from '@/context/AuthContext';
 import { FEATURE_GROUPS } from '@/config/cohort';
 import { ROLE_LABELS } from '@/config/roles';
 import { addCohortMembers, getCohort, removeCohortMember } from '@/services/apis/cohortService';
 import { searchUsers } from '@/services/apis/userService';
+import { cohortTypeShort } from '@/config/cohort';
 
 const ORDER = { supervisor: 0, guide: 1, mentor: 2, student: 3 };
+const STAFF = ['mentor', 'guide', 'supervisor'];
 const dash = (v) => v || '—';
 
 function AddMembers({ cohort, onChanged }) {
   const [q, setQ] = useState('');
   const [results, setResults] = useState([]);
   const [note, setNote] = useState('');
+  const [roleOf, setRoleOf] = useState({}); // userId -> chosen cohort role (staff only)
 
   useEffect(() => {
     const term = q.trim();
@@ -45,10 +50,14 @@ function AddMembers({ cohort, onChanged }) {
 
   const memberIds = new Set(cohort.members.map((m) => m.userId));
 
+  const isStaff = (u) => u.role !== 'student';
+  const pickedRole = (u) =>
+    roleOf[u.id] || (cohort.staffRoles.includes(u.role) ? u.role : cohort.staffRoles[0]);
+
   const add = async (u) => {
     setNote('');
     try {
-      const { data } = await addCohortMembers(cohort.id, [u.id]);
+      const { data } = await addCohortMembers(cohort.id, [u.id], isStaff(u) ? pickedRole(u) : undefined);
       if (data.skipped?.length) setNote(data.skipped[0].reason);
       await onChanged();
     } catch (err) {
@@ -65,12 +74,13 @@ function AddMembers({ cohort, onChanged }) {
         <ul className="divide-y rounded-lg border">
           {results.map((u) => {
             const isMember = memberIds.has(u.id);
-            const allowed = u.role === 'student' || cohort.staffRoles.includes(u.role);
+            const allowed = u.role === 'student' || STAFF.includes(u.role);
             const blockedText = isMember
               ? 'Already in cohort'
               : !allowed
-                ? `${ROLE_LABELS[u.role] ?? u.role} not enabled here`
+                ? 'Admins cannot join cohorts'
                 : null;
+            const roleItems = cohort.staffRoles.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
             return (
               <li key={u.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 <div className="min-w-0">
@@ -82,10 +92,30 @@ function AddMembers({ cohort, onChanged }) {
                 {blockedText ? (
                   <span className="shrink-0 text-xs text-muted-foreground">{blockedText}</span>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => add(u)} successText="Added">
-                    <UserPlus data-icon="inline-start" />
-                    Add
-                  </Button>
+                               <div className="flex shrink-0 items-center gap-2">
+                    {isStaff(u) && (
+                      <Select
+                        items={roleItems}
+                        value={pickedRole(u)}
+                        onValueChange={(v) => setRoleOf((r) => ({ ...r, [u.id]: v }))}
+                      >
+                        <SelectTrigger size="sm" aria-label="Role in this cohort">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {roleItems.map((o) => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Button size="sm" variant="outline" onClick={() => add(u)} successText="Added">
+                      <UserPlus data-icon="inline-start" />
+                      Add
+                    </Button>
+                  </div>
                 )}
               </li>
             );
@@ -104,6 +134,7 @@ export default function CohortDetail() {
   const [error, setError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
 
   const load = useCallback(async () => {
@@ -151,6 +182,7 @@ export default function CohortDetail() {
   };
 
   const subtitle = [
+    cohortTypeShort(cohort.type),
     cohort.program,
     cohort.semester && `Sem ${cohort.semester}`,
     cohort.academicYear,
@@ -169,6 +201,10 @@ export default function CohortDetail() {
             {back}
             {isAdmin && (
               <>
+                <Button size="sm" variant="outline" onClick={() => setCopyOpen(true)}>
+                  <Copy data-icon="inline-start" />
+                  Copy members
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => setImportOpen(true)}>
                   <FileSpreadsheet data-icon="inline-start" />
                   Import students
@@ -203,7 +239,7 @@ export default function CohortDetail() {
                   const on = !!cohort.features?.[f.key];
                   return (
                     <li key={f.key} className={`flex items-center gap-2 ${on ? '' : 'text-muted-foreground'}`}>
-                      {on ? <Check className="size-4 text-primary" /> : <Minus className="size-4" />}
+                      {on ? <Check className="size-4 text-primary" /> : <X className="size-4" />}
                       {f.label}
                     </li>
                   );
@@ -275,17 +311,15 @@ export default function CohortDetail() {
                       </td>
                       {isAdmin && (
                         <td className="px-3 py-2 text-right whitespace-nowrap">
-                          {student && (
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              title="Edit semester, division, roll, status"
-                              aria-label="Edit student details"
-                              onClick={() => setEditingMember(m)}
-                            >
-                              <UserCog />
-                            </Button>
-                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            title={student ? 'Edit semester, division, roll, status' : 'Change role in this cohort'}
+                            aria-label="Edit member"
+                            onClick={() => setEditingMember(m)}
+                          >
+                            <UserCog />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -306,6 +340,8 @@ export default function CohortDetail() {
         </CardContent>
       </Card>
 
+    {cohort.features?.projects && <ProjectsSection cohort={cohort} myRole={myRole} isAdmin={isAdmin} />}
+
       {isAdmin && (
         <>
           <CohortForm open={editOpen} onOpenChange={setEditOpen} cohort={cohort} onSaved={load} />
@@ -315,11 +351,18 @@ export default function CohortDetail() {
             cohort={cohort}
             onDone={() => load().catch(() => {})}
           />
+            <CopyMembersDialog
+            open={copyOpen}
+            onOpenChange={setCopyOpen}
+            cohort={cohort}
+            onDone={() => load().catch(() => {})}
+          />
           <MemberDialog
             open={!!editingMember}
             onOpenChange={(o) => !o && setEditingMember(null)}
             cohortId={cohort.id}
             member={editingMember}
+            staffRoles={cohort.staffRoles}
             onSaved={load}
           />
         </>

@@ -1,0 +1,17 @@
+const express = require('express');
+const {
+  listProjects,
+  createProject,
+  updateProject,
+  deleteProject,
+} = require('../controllers/projectController');
+
+// mounted in app.js behind protect + requireFeature('projects')
+const router = express.Router({ mergeParams: true });
+
+router.get('/', listProjects);
+router.post('/', createProject);
+router.patch('/:id', updateProject);
+router.delete('/:id', deleteProject);
+
+module.exports = router;

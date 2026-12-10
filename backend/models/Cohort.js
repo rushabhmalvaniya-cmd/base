@@ -46,6 +46,10 @@ const cohortSchema = new mongoose.Schema(
     academicYear: { type: String, trim: true, default: '', maxlength: 40 },
     program: { type: String, trim: true, default: '', maxlength: 40 },
     semester: { type: String, trim: true, default: '', maxlength: 20 }, // default for new students
+        type: { type: String, enum: ['general', 'udp', 'rm'], default: 'general' }, // purpose: general / UDP / research methodology
+    podMin: { type: Number, default: 1, min: 1, max: 20 }, // students per pod
+    podMax: { type: Number, default: 5, min: 1, max: 30 },
+    podFormOpen: { type: Boolean, default: true }, // can students create pods now?
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
 
     // which kinds of staff this cohort has (at least one)

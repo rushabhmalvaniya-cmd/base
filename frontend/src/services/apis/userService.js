@@ -9,3 +9,6 @@ export const searchUsers = (q, config = {}) => {
   const { role, ...rest } = config;
   return api.get('/users/search', { params: { q, role }, ...rest });
 };
+
+// POST /auth/register   (admin / superadmin creates an account)
+export const createUser = (body) => api.post('/auth/register', body);

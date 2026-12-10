@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -29,7 +30,9 @@ export default function Login() {
     setLoading(true);
     try {
       const user = await login(email, password);
-      navigate(`/${user.role}`, { replace: true });
+      // go back to the page they came from, but only inside their own role area
+      const from = location.state?.from;
+      navigate(from && from.startsWith(`/${user.role}/`) ? from : `/${user.role}`, { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid credentials');
     } finally {

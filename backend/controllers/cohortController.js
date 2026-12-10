@@ -2,6 +2,14 @@ const mongoose = require('mongoose');
 const Cohort = require('../models/Cohort');
 const User = require('../models/User');
 
+const COHORT_TYPES = ['general', 'udp', 'rm']; // keep in sync with the model and frontend config/cohort.js
+
+const podSettings = (b) => {
+  const min = Math.max(1, Math.min(20, parseInt(b.podMin, 10) || 1));
+  const max = Math.max(min, Math.min(30, parseInt(b.podMax, 10) || 5));
+  return { podMin: min, podMax: max, podFormOpen: b.podFormOpen !== false };
+};
+
 const { STAFF_ROLES, FEATURES } = Cohort;
 const ADMIN_ROLES = ['admin', 'superadmin'];
 
@@ -37,6 +45,7 @@ const summarize = (match, { sort, skip = 0, limit = 100 }) =>
         academicYear: 1,
         program: 1,
         semester: 1,
+        type: 1,
         status: 1,
         staffRoles: 1,
         features: 1,
@@ -64,6 +73,10 @@ const toDetail = (c) => ({
   academicYear: c.academicYear,
   program: c.program || '',
   semester: c.semester || '',
+  type: c.type || 'general',
+  podMin: c.podMin ?? 1,
+  podMax: c.podMax ?? 5,
+  podFormOpen: c.podFormOpen !== false,
   status: c.status,
   staffRoles: c.staffRoles,
   features: c.features,
@@ -167,6 +180,8 @@ exports.createCohort = async (req, res) => {
       academicYear: str(req.body.academicYear, 40) ?? '',
       program: str(req.body.program, 40) ?? '',
       semester: str(req.body.semester, 20) ?? '',
+      type: COHORT_TYPES.includes(req.body.type) ? req.body.type : 'general',
+      ...podSettings(req.body),
       staffRoles,
       features: cleanFeatures(req.body.features),
       createdBy: req.user._id,
@@ -193,6 +208,17 @@ exports.updateCohort = async (req, res) => {
     if (typeof req.body.academicYear === 'string') cohort.academicYear = str(req.body.academicYear, 40);
     if (typeof req.body.program === 'string') cohort.program = str(req.body.program, 40);
     if (typeof req.body.semester === 'string') cohort.semester = str(req.body.semester, 20);
+    if (COHORT_TYPES.includes(req.body.type)) cohort.type = req.body.type;
+    if (['podMin', 'podMax', 'podFormOpen'].some((k) => req.body[k] !== undefined)) {
+      cohort.set(
+        podSettings({
+          podMin: cohort.podMin,
+          podMax: cohort.podMax,
+          podFormOpen: cohort.podFormOpen,
+          ...req.body,
+        })
+      );
+    }
     if (['active', 'archived'].includes(req.body.status)) cohort.status = req.body.status;
 
     if ('staffRoles' in req.body) {
@@ -236,7 +262,7 @@ exports.deleteCohort = async (req, res) => {
 };
 
 // POST /api/cohorts/:id/members   body: { userIds: [] }   (admin)
-// the member's cohort role is taken from their account role
+// body: { userIds: [], role? } role = cohort role for staff (mentor | guide | supervisor).
 exports.addMembers = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return badId(res);
@@ -253,19 +279,32 @@ exports.addMembers = async (req, res) => {
     const added = [];
     const skipped = [];
 
+    // staff can take any enabled staff role (body.role), default = their account role
+    const asRole = STAFF_ROLES.includes(req.body.role) ? req.body.role : null;
+
     for (const u of users) {
       if (existing.has(String(u._id))) {
         skipped.push({ name: u.name, reason: 'Already in this cohort' });
         continue;
       }
-      if (u.role !== 'student' && !cohort.staffRoles.includes(u.role)) {
-        skipped.push({ name: u.name, reason: `${u.role} is not enabled in this cohort` });
-        continue;
+
+      let role = 'student';
+      if (u.role !== 'student') {
+        if (!STAFF_ROLES.includes(u.role)) {
+          skipped.push({ name: u.name, reason: 'Admin accounts cannot join a cohort' });
+          continue;
+        }
+        role = asRole || (cohort.staffRoles.includes(u.role) ? u.role : cohort.staffRoles[0]);
+        if (!cohort.staffRoles.includes(role)) {
+          skipped.push({ name: u.name, reason: `${role} is not enabled in this cohort` });
+          continue;
+        }
       }
+
       cohort.members.push({
         user: u._id,
-        role: u.role,
-        ...(u.role === 'student' ? { semester: cohort.semester || '' } : {}),
+        role,
+        ...(role === 'student' ? { semester: cohort.semester || '' } : {}),
       });
       added.push(u.name);
     }
@@ -306,8 +345,18 @@ exports.updateMember = async (req, res) => {
 
     const member = cohort.members.find((m) => String(m.user) === req.params.userId);
     if (!member) return res.status(404).json({ message: 'Member not found in this cohort' });
+    // staff: only the cohort role can change (one person can be guide here, mentor elsewhere)
     if (member.role !== 'student') {
-      return res.status(400).json({ message: 'Only students have semester, division and roll number' });
+      const next = req.body.role;
+      if (!STAFF_ROLES.includes(next)) {
+        return res.status(400).json({ message: 'Pick mentor, guide or supervisor' });
+      }
+      if (!cohort.staffRoles.includes(next)) {
+        return res.status(400).json({ message: `${next} is not enabled in this cohort` });
+      }
+      member.role = next;
+      await cohort.save();
+      return res.json({ message: 'Role updated' });
     }
 
     const division = typeof req.body.division === 'string' ? str(req.body.division, 20) : member.division || '';
@@ -476,5 +525,91 @@ exports.importStudents = async (req, res) => {
     res.json({ results });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+};
+
+// POST /api/cohorts/:id/copy-members   (admin)
+// copies members of another cohort INTO this one (semester rollover)
+// body: { sourceId, students = true, staff = false, keepDivision = true, keepRoll = false }
+exports.copyMembers = async (req, res) => {
+  try {
+    const { sourceId } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(sourceId)) return badId(res);
+    if (String(sourceId) === req.params.id) {
+      return res.status(400).json({ message: 'Pick a different cohort to copy from' });
+    }
+
+    const [target, source] = await Promise.all([
+      Cohort.findById(req.params.id),
+      Cohort.findById(sourceId),
+    ]);
+    if (!target || !source) return badId(res);
+
+    const wantStudents = req.body.students !== false;
+    const wantStaff = req.body.staff === true;
+    const keepDivision = req.body.keepDivision !== false;
+    const keepRoll = req.body.keepRoll === true;
+
+    // withdrawn students are history only, never copied
+    const picked = source.members.filter((m) =>
+      m.role === 'student' ? wantStudents && m.status !== 'withdrawn' : wantStaff
+    );
+    const users = await User.find({ _id: { $in: picked.map((m) => m.user) } })
+      .select('name isActive')
+      .lean();
+    const byId = new Map(users.map((u) => [String(u._id), u]));
+    const existing = new Set(target.members.map((m) => String(m.user)));
+    const taken = new Set(
+      target.members
+        .filter((m) => m.role === 'student' && m.status !== 'withdrawn' && m.rollNumber)
+        .map((m) => rollKey(m.division || '', m.rollNumber))
+    );
+
+    let students = 0;
+    let staff = 0;
+    const skipped = [];
+
+    for (const m of picked) {
+      const u = byId.get(String(m.user));
+      const name = u?.name || 'Unknown user';
+      if (!u || u.isActive === false) {
+        skipped.push({ name, reason: 'Account is disabled' });
+        continue;
+      }
+      if (existing.has(String(m.user))) {
+        skipped.push({ name, reason: 'Already in this cohort' });
+        continue;
+      }
+
+      if (m.role === 'student') {
+        const division = keepDivision ? m.division || '' : '';
+        let rollNumber = keepRoll ? m.rollNumber || '' : '';
+        if (rollNumber) {
+          const key = rollKey(division, rollNumber);
+          if (taken.has(key)) rollNumber = ''; // clash: copy the student, leave roll blank
+          else taken.add(key);
+        }
+        target.members.push({
+          user: m.user,
+          role: 'student',
+          semester: target.semester || '',
+          division,
+          rollNumber,
+        });
+        students++;
+      } else {
+        if (!target.staffRoles.includes(m.role)) {
+          skipped.push({ name, reason: `${m.role} is not enabled in this cohort` });
+          continue;
+        }
+        target.members.push({ user: m.user, role: m.role });
+        staff++;
+      }
+    }
+
+    if (students + staff) await target.save();
+    res.json({ students, staff, skipped });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 };

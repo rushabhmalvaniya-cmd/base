@@ -11,6 +11,7 @@ const {
   removeMember,
   updateMember,
   importStudents,
+  copyMembers,
 } = require('../controllers/cohortController');
 const { protect, authorize } = require('../middleware/auth');
 
@@ -30,5 +31,6 @@ router.post('/:id/members', admin, addMembers);
 router.patch('/:id/members/:userId', admin, updateMember);
 router.delete('/:id/members/:userId', admin, removeMember);
 router.post('/:id/import', admin, importStudents);
+router.post('/:id/copy-members', admin, copyMembers);
 
 module.exports = router;

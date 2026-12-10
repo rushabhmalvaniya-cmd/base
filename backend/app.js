@@ -9,6 +9,9 @@ const healthRoutes = require('./routes/healthRoutes');
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const cohortRoutes = require('./routes/cohortRoutes');
+const projectRoutes = require('./routes/projectRoutes');
+const { protect } = require('./middleware/auth');
+const requireFeature = require('./middleware/requireFeature');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -35,6 +38,8 @@ app.get('/', (req, res) => {
 // Mount routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+// modules inside a cohort: add one line per module (submissions, marks, ...)
+app.use('/api/cohorts/:cohortId/projects', protect, requireFeature('projects'), projectRoutes);
 app.use('/api/cohorts', cohortRoutes);
 app.use('/api/items', itemRoutes);
 app.use('/api/health', healthRoutes);

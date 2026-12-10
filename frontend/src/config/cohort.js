@@ -33,6 +33,14 @@ export const FEATURE_GROUPS = [
     ],
   },
 ];
+// cohort purpose: add a new type here AND in models/Cohort.js + cohortController COHORT_TYPES
+export const COHORT_TYPES = [
+  { value: 'general', label: 'General', short: '' },
+  { value: 'udp', label: 'User-defined projects (UDP)', short: 'UDP' },
+  { value: 'rm', label: 'Research methodology (RM)', short: 'RM' },
+];
+
+export const cohortTypeShort = (v) => COHORT_TYPES.find((t) => t.value === v)?.short ?? '';
 
 export const ALL_FEATURES = FEATURE_GROUPS.flatMap((g) => g.items);
 

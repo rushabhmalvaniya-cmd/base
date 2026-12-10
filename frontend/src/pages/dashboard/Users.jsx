@@ -1,5 +1,8 @@
-import { Copy } from 'lucide-react';
+import { useState } from 'react';
+import { Copy, UserPlus } from 'lucide-react';
 import PageHeader from '@/components/PageHeader';
+import { Button } from '@/components/ui/button';
+import AddUserDialog from '@/components/users/AddUserDialog';
 import DataTable, { FilterSelect } from '@/components/DataTable';
 import useServerTable from '@/hooks/useServerTable';
 import { getUsers } from '@/services/apis/userService';
@@ -10,6 +13,7 @@ const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(([value, label]) => ({ valu
 // <Route path="users" element={<Users />} />
 // <Route path="admins" element={<Users fixedRole="admin" title="Admins" />} />
 export default function Users({ fixedRole = '', title = 'Users' }) {
+  const [addOpen, setAddOpen] = useState(false);
   const table = useServerTable({
     fetcher: getUsers,
     filterKeys: ['role', 'status'],
@@ -60,6 +64,12 @@ export default function Users({ fixedRole = '', title = 'Users' }) {
       <PageHeader
         title={title}
         description={`${table.total.toLocaleString()} ${table.total === 1 ? 'person' : 'people'} found`}
+        actions={
+          <Button size="sm" onClick={() => setAddOpen(true)}>
+            <UserPlus data-icon="inline-start" />
+            Add user
+          </Button>
+        }
       />
       <DataTable
         table={table}
@@ -84,6 +94,7 @@ export default function Users({ fixedRole = '', title = 'Users' }) {
           </>
         }
       />
+      <AddUserDialog open={addOpen} onOpenChange={setAddOpen} fixedRole={fixedRole} onCreated={table.reload} />
     </div>
   );
 }

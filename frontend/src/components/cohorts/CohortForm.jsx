@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { FEATURE_GROUPS, STAFF_ROLE_OPTIONS, defaultFeatures } from '@/config/cohort';
+import { COHORT_TYPES, FEATURE_GROUPS, STAFF_ROLE_OPTIONS, defaultFeatures } from '@/config/cohort';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { createCohort, updateCohort } from '@/services/apis/cohortService';
 
 function CheckRow({ checked, onChange, label, hint, disabled }) {
@@ -45,6 +46,10 @@ const emptyForm = () => ({
   staffRoles: [],
   features: defaultFeatures(),
   archived: false,
+  type: 'general',
+  podMin: 1,
+  podMax: 5,
+  podFormOpen: true,
 });
 
 // cohort = null -> create, cohort = {...} -> edit
@@ -66,6 +71,10 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
             staffRoles: cohort.staffRoles ?? [],
             features: { ...defaultFeatures(), ...(cohort.features ?? {}) },
             archived: cohort.status === 'archived',
+            type: cohort.type || 'general',
+            podMin: cohort.podMin ?? 1,
+            podMax: cohort.podMax ?? 5,
+            podFormOpen: cohort.podFormOpen !== false,
           }
         : emptyForm()
     );
@@ -94,7 +103,11 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
         academicYear: form.academicYear,
         program: form.program,
         semester: form.semester,
-        staffRoles: form.staffRoles,
+          staffRoles: form.staffRoles,
+        type: form.type,
+        podMin: form.podMin,
+        podMax: form.podMax,
+        podFormOpen: form.podFormOpen,
         features: form.features,
       };
       if (cohort) {
@@ -157,6 +170,47 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
                 />
               </div>
             </div>
+                             <div className="space-y-1.5">
+              <label className="text-sm font-medium">Cohort type</label>
+              <Select items={COHORT_TYPES} value={form.type} onValueChange={(v) => set({ type: v })}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {COHORT_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {form.features.projects && (
+              <div className="grid grid-cols-3 items-end gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Min per pod</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={form.podMin}
+                    onChange={(e) => set({ podMin: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Max per pod</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={form.podMax}
+                    onChange={(e) => set({ podMax: e.target.value })}
+                  />
+                </div>
+                <label className="flex h-8 cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox checked={form.podFormOpen} onCheckedChange={(on) => set({ podFormOpen: on })} />
+                  Form open
+                </label>
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Description</label>
               <textarea
