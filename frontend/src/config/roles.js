@@ -10,7 +10,8 @@ import {
   UserCheck,
   MessageSquare,
   ShieldCheck,
-  Settings,
+   Settings,
+  Layers,
 } from 'lucide-react';
 
 export const ROLE_LABELS = {
@@ -24,11 +25,13 @@ export const ROLE_LABELS = {
 
 const dashboard = { label: 'Dashboard', slug: '', icon: LayoutDashboard };
 const profile = { label: 'Profile', slug: 'profile', icon: UserCog };
+const cohorts = { label: 'Cohorts', slug: 'cohorts', icon: Layers };
 
 // slug = URL part after /<role>/   ('' = the dashboard home)
 export const NAV = {
   student: [
     dashboard,
+    cohorts,
     { label: 'Daily Logs', slug: 'logs', icon: ClipboardList },
     { label: 'Reports', slug: 'reports', icon: FileText },
     { label: 'Attendance', slug: 'attendance', icon: Calendar },
@@ -36,6 +39,7 @@ export const NAV = {
   ],
   mentor: [
     dashboard,
+    cohorts,
     { label: 'My Students', slug: 'students', icon: GraduationCap },
     { label: 'Review Logs', slug: 'reviews', icon: ClipboardCheck },
     { label: 'Messages', slug: 'messages', icon: MessageSquare },
@@ -43,6 +47,7 @@ export const NAV = {
   ],
   guide: [
     dashboard,
+    cohorts,
     { label: 'Assigned Students', slug: 'students', icon: GraduationCap },
     { label: 'Evaluations', slug: 'evaluations', icon: ClipboardCheck },
     { label: 'Reports', slug: 'reports', icon: FileText },
@@ -50,6 +55,7 @@ export const NAV = {
   ],
   supervisor: [
     dashboard,
+    cohorts,
     { label: 'Students', slug: 'students', icon: GraduationCap },
     { label: 'Mentors', slug: 'mentors', icon: UserCheck },
     { label: 'Guides', slug: 'guides', icon: Users },
@@ -58,6 +64,7 @@ export const NAV = {
   ],
   admin: [
     dashboard,
+    cohorts,
     { label: 'Users', slug: 'users', icon: Users },
     { label: 'Assignments', slug: 'assignments', icon: ClipboardList },
     { label: 'Reports', slug: 'reports', icon: FileText },
@@ -65,6 +72,7 @@ export const NAV = {
   ],
   superadmin: [
     dashboard,
+    cohorts,
     { label: 'Admins', slug: 'admins', icon: ShieldCheck },
     { label: 'All Users', slug: 'users', icon: Users },
     { label: 'Audit Logs', slug: 'audit', icon: FileText },

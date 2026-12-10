@@ -9,6 +9,8 @@ import RolePage from '@/pages/dashboard/RolePage';
 import { ThemeProvider } from "@/components/theme-provider"
 import Profile from './pages/Profile';
 import Users from '@/pages/dashboard/Users';
+import Cohorts from '@/pages/dashboard/Cohorts';
+import CohortDetail from '@/pages/dashboard/CohortDetail';
 
 function RootRedirect() {
   const { user } = useAuth();
@@ -33,6 +35,8 @@ function App() {
               <Route path="profile" element={<Profile />} />
               <Route path="users" element={<Users />} />
               <Route path="admins" element={<Users fixedRole="admin" title="Admins" />} />
+              <Route path="cohorts" element={<Cohorts />} />
+              <Route path="cohorts/:cohortId" element={<CohortDetail />} />
               {/* put real pages ABOVE this line, e.g. <Route path="logs" element={<Logs />} /> */}
               <Route path=":page" element={<RolePage />} />
             </Route>

@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { updateCohortMember } from '@/services/apis/cohortService';
+
+export default function MemberDialog({ open, onOpenChange, cohortId, member, onSaved }) {
+  const [form, setForm] = useState({ semester: '', division: '', rollNumber: '', withdrawn: false, note: '' });
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open || !member) return;
+    setError('');
+    setForm({
+      semester: member.semester ?? '',
+      division: member.division ?? '',
+      rollNumber: member.rollNumber ?? '',
+      withdrawn: member.status === 'withdrawn',
+      note: member.statusNote ?? '',
+    });
+  }, [open, member]);
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  const save = async () => {
+    setError('');
+    try {
+      await updateCohortMember(cohortId, member.userId, {
+        semester: form.semester,
+        division: form.division,
+        rollNumber: form.rollNumber,
+        status: form.withdrawn ? 'withdrawn' : 'active',
+        statusNote: form.note,
+      });
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not save');
+      throw err;
+    }
+    await onSaved?.();
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open && !!member} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{member?.name}</DialogTitle>
+          <DialogDescription>
+            {member?.email}
+            {member?.enrollmentNo ? ` · ${member.enrollmentNo}` : ''}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Semester</label>
+            <Input value={form.semester} onChange={(e) => set({ semester: e.target.value })} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Division</label>
+            <Input value={form.division} onChange={(e) => set({ division: e.target.value })} />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Roll no</label>
+            <Input value={form.rollNumber} onChange={(e) => set({ rollNumber: e.target.value })} />
+          </div>
+        </div>
+
+        <label className="flex cursor-pointer items-start gap-3">
+          <Checkbox className="mt-0.5" checked={form.withdrawn} onCheckedChange={(on) => set({ withdrawn: on })} />
+          <span className="space-y-1">
+            <span className="block text-sm leading-none font-medium">Withdrawn / did not continue</span>
+            <span className="block text-xs text-muted-foreground">
+              Kept for history, left out of new grading and attendance.
+            </span>
+          </span>
+        </label>
+        {form.withdrawn && (
+          <Input
+            value={form.note}
+            onChange={(e) => set({ note: e.target.value })}
+            placeholder="Reason (optional)"
+          />
+        )}
+
+        {error && <p className="text-sm text-destructive">{error}</p>}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={save} loadingText="Saving…" successText="Saved">
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

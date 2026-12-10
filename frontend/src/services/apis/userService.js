@@ -4,4 +4,8 @@ import api from '../api';
 export const getUsers = (params, config) => api.get('/users', { params, ...config });
 
 // GET /users/search?q=   (small list for the global search popup)
-export const searchUsers = (q, config) => api.get('/users/search', { params: { q }, ...config });
+// config.role (optional) narrows the search to one role
+export const searchUsers = (q, config = {}) => {
+  const { role, ...rest } = config;
+  return api.get('/users/search', { params: { q, role }, ...rest });
+};

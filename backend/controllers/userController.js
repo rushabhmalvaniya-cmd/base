@@ -78,7 +78,7 @@ exports.searchUsers = async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (q.length < 2) return res.json({ users: [] });
 
-    const users = await User.find(buildFilter({ q }))
+    const users = await User.find(buildFilter({ q, role: req.query.role }))
       .select('name email role isActive')
       .sort({ name: 1 })
       .limit(6)

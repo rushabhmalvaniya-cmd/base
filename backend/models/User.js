@@ -18,6 +18,8 @@ const userSchema = new mongoose.Schema(
     state: { type: String, trim: true, default: '' },
     pincode: { type: String, trim: true, default: '' },
     collegeEmail: { type: String, trim: true, lowercase: true, default: '' },
+    enrollmentNo: { type: String, trim: true, default: '' },
+    program: { type: String, trim: true, default: '' },
   },
   { timestamps: true }
 );
@@ -25,6 +27,7 @@ const userSchema = new mongoose.Schema(
 // indexes for the user list (filter by role/status, newest first)
 userSchema.index({ role: 1, isActive: 1, createdAt: -1 });
 userSchema.index({ createdAt: -1, _id: -1 });
+userSchema.index({ enrollmentNo: 1 });
 
 userSchema.pre('save', async function () {
   if (!this.isModified('password')) return;
