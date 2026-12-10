@@ -1,5 +1,6 @@
 const express = require('express');
 const {
+  listPeople,
   listProjects,
   createProject,
   updateProject,
@@ -9,6 +10,7 @@ const {
 // mounted in app.js behind protect + requireFeature('projects')
 const router = express.Router({ mergeParams: true });
 
+router.get('/people', listPeople);
 router.get('/', listProjects);
 router.post('/', createProject);
 router.patch('/:id', updateProject);

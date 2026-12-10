@@ -50,6 +50,8 @@ const cohortSchema = new mongoose.Schema(
     podMin: { type: Number, default: 1, min: 1, max: 20 }, // students per pod
     podMax: { type: Number, default: 5, min: 1, max: 30 },
     podFormOpen: { type: Boolean, default: true }, // can students create pods now?
+    podEditOpen: { type: Boolean, default: false }, // can students edit / delete their own pod?
+    podFormToken: { type: String, default: '' }, // secret in the shared form link
     status: { type: String, enum: ['active', 'archived'], default: 'active' },
 
     // which kinds of staff this cohort has (at least one)

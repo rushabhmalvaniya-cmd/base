@@ -1,13 +1,13 @@
 const mongoose = require('mongoose');
 const Cohort = require('../models/Cohort');
 const User = require('../models/User');
-
+const crypto = require('crypto');
 const COHORT_TYPES = ['general', 'udp', 'rm']; // keep in sync with the model and frontend config/cohort.js
 
 const podSettings = (b) => {
   const min = Math.max(1, Math.min(20, parseInt(b.podMin, 10) || 1));
   const max = Math.max(min, Math.min(30, parseInt(b.podMax, 10) || 5));
-  return { podMin: min, podMax: max, podFormOpen: b.podFormOpen !== false };
+  return { podMin: min, podMax: max, podFormOpen: b.podFormOpen !== false, podEditOpen: b.podEditOpen === true };
 };
 
 const { STAFF_ROLES, FEATURES } = Cohort;
@@ -77,6 +77,7 @@ const toDetail = (c) => ({
   podMin: c.podMin ?? 1,
   podMax: c.podMax ?? 5,
   podFormOpen: c.podFormOpen !== false,
+  podEditOpen: c.podEditOpen === true,
   status: c.status,
   staffRoles: c.staffRoles,
   features: c.features,
@@ -157,7 +158,26 @@ exports.getCohort = async (req, res) => {
     if (!ADMIN_ROLES.includes(req.user.role) && !mine) {
       return res.status(403).json({ message: 'You are not part of this cohort' });
     }
-    res.json({ cohort: toDetail(cohort), myRole: mine?.role ?? null });
+    const detail = toDetail(cohort);
+    const isStudent = !ADMIN_ROLES.includes(req.user.role) && mine?.role === 'student';
+
+    if (isStudent) {
+      // students never get the member list, only their own row
+      detail.members = detail.members.filter((m) => m.userId === String(req.user._id));
+    } else {
+      // admin / staff: the secret for the shared pod-form link (created on first view)
+      let token = cohort.podFormToken;
+      if (!token) {
+        await Cohort.updateOne(
+          { _id: cohort._id, podFormToken: { $in: [null, ''] } },
+          { $set: { podFormToken: crypto.randomBytes(9).toString('hex') } }
+        );
+        token = (await Cohort.findById(cohort._id).select('podFormToken').lean()).podFormToken;
+      }
+      detail.podFormToken = token;
+    }
+
+    res.json({ cohort: detail, myRole: mine?.role ?? null });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -209,12 +229,13 @@ exports.updateCohort = async (req, res) => {
     if (typeof req.body.program === 'string') cohort.program = str(req.body.program, 40);
     if (typeof req.body.semester === 'string') cohort.semester = str(req.body.semester, 20);
     if (COHORT_TYPES.includes(req.body.type)) cohort.type = req.body.type;
-    if (['podMin', 'podMax', 'podFormOpen'].some((k) => req.body[k] !== undefined)) {
+     if (['podMin', 'podMax', 'podFormOpen', 'podEditOpen'].some((k) => req.body[k] !== undefined)) {
       cohort.set(
         podSettings({
           podMin: cohort.podMin,
           podMax: cohort.podMax,
           podFormOpen: cohort.podFormOpen,
+          podEditOpen: cohort.podEditOpen,
           ...req.body,
         })
       );

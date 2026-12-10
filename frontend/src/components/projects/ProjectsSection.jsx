@@ -15,9 +15,11 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ROLE_LABELS } from '@/config/roles';
-import { createProject, deleteProject, getProjects, updateProject } from '@/services/apis/projectService';
+import { useAuth } from '@/context/AuthContext';
+import { createProject, deleteProject, getPodPeople, getProjects, updateProject } from '@/services/apis/projectService';
 
-function PeoplePicker({ title, people, value, onChange }) {
+function PeoplePicker({ title, people, value, onChange, min = 0, max = null, locked = [] }) {
+  const out = value.length < min || (max !== null && value.length > max);
   const [q, setQ] = useState('');
   const term = q.trim().toLowerCase();
   const shown = people.filter((p) => `${p.name} ${p.sub}`.toLowerCase().includes(term));
@@ -27,7 +29,10 @@ function PeoplePicker({ title, people, value, onChange }) {
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
         <label className="text-sm font-medium">{title}</label>
-        <span className="text-xs text-muted-foreground">{value.length} selected</span>
+        <span className={`text-xs ${out ? 'text-destructive' : 'text-muted-foreground'}`}>
+          {value.length} selected
+          {max !== null && ` · need ${min === max ? min : `${min} to ${max}`}`}
+        </span>
       </div>
       <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
       <ScrollArea className="h-36 rounded-lg border">
@@ -36,7 +41,13 @@ function PeoplePicker({ title, people, value, onChange }) {
           {shown.map((p) => (
             <li key={p.userId}>
               <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 text-sm">
-                <Checkbox checked={value.includes(p.userId)} onCheckedChange={(on) => toggle(p.userId, on)} />
+                <Checkbox
+                  checked={value.includes(p.userId)}
+                  disabled={
+                    locked.includes(p.userId) || (max !== null && !value.includes(p.userId) && value.length >= max)
+                  }
+                  onCheckedChange={(on) => toggle(p.userId, on)}
+                />
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
                 <span className="text-xs text-muted-foreground">{p.sub}</span>
               </label>
@@ -48,7 +59,20 @@ function PeoplePicker({ title, people, value, onChange }) {
   );
 }
 
-function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, onSaved }) {
+function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, formToken, onSaved }) {
+  const [people, setPeople] = useState({ students: [], staff: [] });
+
+  // who can be picked comes from the server (students only get unassigned classmates, no emails)
+  useEffect(() => {
+    if (!open) return;
+    getPodPeople(cohort.id, project?.id)
+      .then(({ data }) => setPeople(data))
+      .catch(() => {});
+  }, [open, cohort.id, project]);
+  const { user } = useAuth();
+  const podMin = cohort.podMin ?? 1;
+  const podMax = cohort.podMax ?? 5;
+  const iAmStudent = cohort.members.some((m) => m.userId === user.id && m.role === 'student');
   const [form, setForm] = useState({ title: '', description: '', members: [], staff: [], details: [] });
   const [error, setError] = useState('');
 
@@ -58,22 +82,23 @@ function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, on
     setForm({
       title: project?.title ?? '',
       description: project?.description ?? '',
-      members: project?.members.map((m) => m.userId) ?? [],
+      members: project?.members.map((m) => m.userId) ?? (iAmStudent ? [user.id] : []),
       staff: project?.staff.map((s) => s.userId) ?? [],
       details: project?.details.map((d) => ({ ...d })) ?? [],
     });
   }, [open, project]);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const outOfRange = form.members.length < podMin || form.members.length > podMax;
   const setDetail = (i, patch) =>
     set({ details: form.details.map((d, idx) => (idx === i ? { ...d, ...patch } : d)) });
 
-  const students = cohort.members
-    .filter((m) => m.role === 'student' && m.status !== 'withdrawn')
-    .map((m) => ({ userId: m.userId, name: m.name, sub: [m.division, m.rollNumber].filter(Boolean).join('-') || m.enrollmentNo }));
-  const staff = cohort.members
-    .filter((m) => m.role !== 'student')
-    .map((m) => ({ userId: m.userId, name: m.name, sub: ROLE_LABELS[m.role] }));
+  const students = people.students.map((m) => ({
+    userId: m.userId,
+    name: m.name,
+    sub: [m.division, m.rollNumber].filter(Boolean).join('-') || m.enrollmentNo || '',
+  }));
+  const staff = people.staff.map((m) => ({ userId: m.userId, name: m.name, sub: ROLE_LABELS[m.role] }));
 
   const save = async () => {
     setError('');
@@ -83,7 +108,7 @@ function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, on
     }
     try {
       if (project) await updateProject(cohort.id, project.id, form);
-      else await createProject(cohort.id, form);
+      else await createProject(cohort.id, { ...form, formToken });
     } catch (err) {
       setError(err.response?.data?.message || 'Could not save');
       throw err;
@@ -121,7 +146,15 @@ function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, on
             />
           </div>
 
-          <PeoplePicker title="Students" people={students} value={form.members} onChange={(members) => set({ members })} />
+          <PeoplePicker
+            title="Students"
+            people={students}
+            value={form.members}
+            onChange={(members) => set({ members })}
+            min={podMin}
+            max={podMax}
+            locked={iAmStudent && !project ? [user.id] : []}
+          />
           {isStaff && (
             <PeoplePicker title="Staff" people={staff} value={form.staff} onChange={(s) => set({ staff: s })} />
           )}
@@ -160,7 +193,7 @@ function ProjectDialog({ open, onOpenChange, cohort, label, project, isStaff, on
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={save} loadingText="Saving…" successText="Saved">
+          <Button onClick={save} disabled={outOfRange} loadingText="Saving…" successText="Saved">
             Save
           </Button>
         </DialogFooter>
@@ -176,10 +209,13 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(undefined); // undefined = closed, null = new, object = edit
   const [params, setParams] = useSearchParams();
+  const [formToken, setFormToken] = useState('');
 
-  // ?pod=new (the shared form link) opens the form straight away
+  // the shared link carries ?pod=<token>: it opens the form and unlocks "create" for students
   useEffect(() => {
-    if (params.get('pod') !== 'new') return;
+    const t = params.get('pod');
+    if (!t) return;
+    setFormToken(t);
     if (isStaff || cohort.podFormOpen !== false) setEditing(null);
     params.delete('pod');
     setParams(params, { replace: true });
@@ -187,7 +223,9 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
   }, []);
 
   const copyLink = () =>
-    navigator.clipboard.writeText(`${window.location.origin}/student/cohorts/${cohort.id}?pod=new`);
+    navigator.clipboard.writeText(
+      `${window.location.origin}/student/cohorts/${cohort.id}?pod=${cohort.podFormToken}`
+    );
 
   const load = useCallback(async () => {
     try {
@@ -221,26 +259,30 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
                  {isStaff ? 'All pods in this cohort.' : 'Your pod.'}
           </CardDescription>
         </div>
-          <div className="flex shrink-0 items-center gap-2">
-          {isStaff && (
+        <div className="flex shrink-0 items-center gap-2">
+          {isStaff && cohort.podFormToken && (
             <Button size="sm" variant="outline" onClick={copyLink} successText="Copied">
               <Link2 data-icon="inline-start" />
               Copy form link
             </Button>
           )}
-          {isStaff || cohort.podFormOpen !== false ? (
+          {isStaff || (formToken && cohort.podFormOpen !== false) ? (
             <Button size="sm" onClick={() => setEditing(null)}>
               <Plus data-icon="inline-start" />
               New {label.toLowerCase()}
             </Button>
-          ) : (
+          ) : formToken ? (
             <span className="text-xs text-muted-foreground">Form closed</span>
-          )}
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
         {error && <p className="text-sm text-destructive">{error}</p>}
-        {items?.length === 0 && <p className="text-sm text-muted-foreground">Nothing here yet.</p>}
+        {items?.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            {isStaff ? 'Nothing here yet.' : 'No pod yet. Use the form link shared by your staff to create yours.'}
+          </p>
+        )}
         {items?.map((p) => (
           <div key={p.id} className="space-y-2 rounded-lg border p-3 text-sm">
             <div className="flex items-start justify-between gap-3">
@@ -289,6 +331,7 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
         label={label}
         project={editing || null}
         isStaff={isStaff}
+        formToken={formToken}
         onSaved={load}
       />
     </Card>

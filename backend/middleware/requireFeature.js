@@ -33,6 +33,8 @@ const requireFeature = (feature) => async (req, res, next) => {
         podMin: 1,
         podMax: 1,
         podFormOpen: 1,
+        podEditOpen: 1,
+        podFormToken: 1,
         members: { $elemMatch: { user: req.user._id } },
       })
       .lean();

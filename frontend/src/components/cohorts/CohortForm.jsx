@@ -50,6 +50,7 @@ const emptyForm = () => ({
   podMin: 1,
   podMax: 5,
   podFormOpen: true,
+  podEditOpen: false,
 });
 
 // cohort = null -> create, cohort = {...} -> edit
@@ -75,6 +76,7 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
             podMin: cohort.podMin ?? 1,
             podMax: cohort.podMax ?? 5,
             podFormOpen: cohort.podFormOpen !== false,
+            podEditOpen: cohort.podEditOpen === true,
           }
         : emptyForm()
     );
@@ -107,7 +109,8 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
         type: form.type,
         podMin: form.podMin,
         podMax: form.podMax,
-        podFormOpen: form.podFormOpen,
+podFormOpen: form.podFormOpen,
+        podEditOpen: form.podEditOpen,
         features: form.features,
       };
       if (cohort) {
@@ -186,7 +189,7 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
               </Select>
             </div>
             {form.features.projects && (
-              <div className="grid grid-cols-3 items-end gap-3">
+                            <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-sm font-medium">Min per pod</label>
                   <Input
@@ -205,9 +208,13 @@ export default function CohortForm({ open, onOpenChange, cohort, onSaved }) {
                     onChange={(e) => set({ podMax: e.target.value })}
                   />
                 </div>
-                <label className="flex h-8 cursor-pointer items-center gap-2 text-sm">
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <Checkbox checked={form.podFormOpen} onCheckedChange={(on) => set({ podFormOpen: on })} />
-                  Form open
+                  Form link open
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                  <Checkbox checked={form.podEditOpen} onCheckedChange={(on) => set({ podEditOpen: on })} />
+                  Students can edit their pod
                 </label>
               </div>
             )}

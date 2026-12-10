@@ -170,6 +170,7 @@ export default function CohortDetail() {
   if (!data) return <p className="text-sm text-muted-foreground">Loading…</p>;
 
   const { cohort, myRole } = data;
+  const isStudent = !isAdmin && myRole === 'student';
   const members = [...cohort.members].sort(
     (a, b) => ORDER[a.role] - ORDER[b.role] || a.name.localeCompare(b.name)
   );
@@ -250,7 +251,7 @@ export default function CohortDetail() {
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className={isStudent ? 'hidden' : undefined}>
         <CardHeader>
           <CardTitle>Members ({members.length})</CardTitle>
           <CardDescription>

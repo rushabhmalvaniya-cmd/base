@@ -26,7 +26,7 @@ const loadMembers = async (cohortId) => {
 const canEdit = (req, p) =>
   ADMIN_ROLES.includes(req.user.role) ||
   (req.cohortRole && req.cohortRole !== 'student') ||
-  String(p.createdBy) === String(req.user._id);
+  (req.cohort.podEditOpen === true && String(p.createdBy) === String(req.user._id));
 
 const toRow = (p, map, req) => ({
   id: String(p._id),
@@ -88,7 +88,7 @@ const notFound = (res) => res.status(404).json({ message: 'Not found' });
 // pod rules: form open (for students), size between min and max, one pod per student
 const podError = async (req, memberIds, selfId) => {
   const { podMin = 1, podMax = 5, podFormOpen } = req.cohort;
-  if (req.cohortRole === 'student' && podFormOpen === false) return 'The pod form is closed';
+  if (req.cohortRole === 'student' && !selfId && podFormOpen === false) return 'The pod form is closed';
 
   if (memberIds.length < podMin || memberIds.length > podMax) {
     return `A pod needs ${podMin === podMax ? podMin : `${podMin} to ${podMax}`} student${podMax === 1 ? '' : 's'}`;
@@ -109,6 +109,42 @@ const podError = async (req, memberIds, selfId) => {
     return `Already in another pod: ${names.join(', ')}`;
   }
   return null;
+};
+
+// GET /api/cohorts/:cohortId/projects/people?editing=<projectId>
+// students: only classmates who are not in a pod yet (name + roll, no emails)
+exports.listPeople = async (req, res) => {
+  try {
+    const isStudent = req.cohortRole === 'student';
+    const editing = mongoose.isValidObjectId(req.query.editing) ? req.query.editing : null;
+
+    const [cohort, pods] = await Promise.all([
+      Cohort.findById(req.cohort._id).select('members').populate('members.user', 'name enrollmentNo').lean(),
+      Project.find({ cohort: req.cohort._id, ...(editing ? { _id: { $ne: editing } } : {}) })
+        .select('members')
+        .lean(),
+    ]);
+    const used = new Set(pods.flatMap((p) => p.members.map(String)));
+
+    const students = cohort.members
+      .filter((m) => m.user && m.role === 'student' && m.status !== 'withdrawn' && !used.has(String(m.user._id)))
+      .map((m) => ({
+        userId: String(m.user._id),
+        name: m.user.name,
+        division: m.division || '',
+        rollNumber: m.rollNumber || '',
+        enrollmentNo: isStudent ? '' : m.user.enrollmentNo || '',
+      }));
+    const staff = isStudent
+      ? []
+      : cohort.members
+          .filter((m) => m.user && m.role !== 'student')
+          .map((m) => ({ userId: String(m.user._id), name: m.user.name, role: m.role }));
+
+    res.json({ students, staff });
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
 };
 
 // GET /api/cohorts/:cohortId/projects
@@ -132,8 +168,14 @@ exports.listProjects = async (req, res) => {
 // POST /api/cohorts/:cohortId/projects
 exports.createProject = async (req, res) => {
   try {
+      if (req.cohortRole === 'student') {
+      const token = req.cohort.podFormToken;
+      if (!token || req.body.formToken !== token) {
+        return res.status(403).json({ message: 'Open the form link shared by your staff to create a pod' });
+      }
+    }
     const map = await loadMembers(req.cohort._id);
-       const f = buildFields(req, map, null);
+    const f = buildFields(req, map, null);
     if (f.error) return res.status(400).json({ message: f.error });
     const bad = await podError(req, f.members, null);
     if (bad) return res.status(400).json({ message: bad });
