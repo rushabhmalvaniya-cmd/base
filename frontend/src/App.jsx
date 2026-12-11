@@ -11,6 +11,7 @@ import Profile from './pages/Profile';
 import Users from '@/pages/dashboard/Users';
 import Cohorts from '@/pages/dashboard/Cohorts';
 import CohortDetail from '@/pages/dashboard/CohortDetail';
+import CohortPods from '@/pages/dashboard/CohortPods';
 import PodFormPage from '@/pages/PodFormPage';
 
 function RootRedirect() {
@@ -39,6 +40,7 @@ function App() {
               <Route path="admins" element={<Users fixedRole="admin" title="Admins" />} />
               <Route path="cohorts" element={<Cohorts />} />
               <Route path="cohorts/:cohortId" element={<CohortDetail />} />
+              <Route path="cohorts/:cohortId/pods" element={<CohortPods />} />
               {/* put real pages ABOVE this line, e.g. <Route path="logs" element={<Logs />} /> */}
               <Route path=":page" element={<RolePage />} />
             </Route>

@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import SyncButton from '@/components/SyncButton';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 
 const DEFAULT_COL_WIDTH = 160; // used by frozen columns when no width is given
@@ -159,7 +160,7 @@ export default function DataTable({
   const to = Math.min(page * limit, total);
 
   return (
-    <div className={cn('space-y-3', className)}>
+       <div className={cn('w-full min-w-0 max-w-full space-y-3', className)}>
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         {searchable && (
@@ -174,8 +175,8 @@ export default function DataTable({
             />
           </div>
         )}
-        {filters}
-        <div className="ml-auto flex items-center gap-2">
+            {filters}
+        <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
           {toolbarRight}
           {refresh && <SyncButton label="Refresh" onClick={table.reload} />}
         </div>
@@ -184,8 +185,8 @@ export default function DataTable({
       {table.error && <p className="text-sm text-destructive">{table.error}</p>}
 
       {/* table */}
-      <div className="overflow-x-auto rounded-lg border">
-        <table className={cn('w-full text-sm', hasSticky && 'min-w-max')}>
+      <ScrollArea className="w-full max-w-full rounded-lg border">
+        <table className={cn('w-full text-sm mb-4', hasSticky && 'min-w-max')}>
           <thead className="border-b text-left text-xs text-muted-foreground">
             <tr className="bg-muted">
               {all.map((c) => {
@@ -244,15 +245,16 @@ export default function DataTable({
             )}
           </tbody>
         </table>
-      </div>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
 
       {/* pagination */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+      <div className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <span>
           Showing {from.toLocaleString()}–{to.toLocaleString()} of {total.toLocaleString()}
         </span>
-        <div className="flex items-center gap-2">
-                   <Select
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
             items={table.pageSizes.map((n) => ({ value: String(n), label: `${n} / page` }))}
             value={String(limit)}
             onValueChange={(v) => table.setLimit(v)}
@@ -277,7 +279,7 @@ export default function DataTable({
           >
             <ChevronLeft />
           </Button>
-          <span className="min-w-20 text-center">
+                    <span className="min-w-20 text-center whitespace-nowrap">
             Page {page} of {totalPages}
           </span>
           <Button

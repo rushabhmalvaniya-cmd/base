@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Copy, FileSpreadsheet, Minus, Pencil, UserCog, UserMinus, UserPlus,X } from 'lucide-react';import PageHeader from '@/components/PageHeader';
+import { ArrowLeft, Check, Copy, FileSpreadsheet, Pencil, UserCog, UserMinus, UserPlus, X } from 'lucide-react';
+import PageHeader from '@/components/PageHeader';
+import { useBreadcrumbLabel } from '@/context/BreadcrumbContext';
+import DataTable from '@/components/DataTable';
+import useServerTable from '@/hooks/useServerTable';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import CohortForm from '@/components/cohorts/CohortForm';
 import ImportStudentsDialog from '@/components/cohorts/ImportStudentsDialog';
 import CopyMembersDialog from '@/components/cohorts/CopyMembersDialog';
-import ProjectsSection from '@/components/projects/ProjectsSection';
+import PodsSummary from '@/components/projects/PodsSummary';
 import MemberDialog from '@/components/cohorts/MemberDialog';
 import { useAuth } from '@/context/AuthContext';
 import { FEATURE_GROUPS } from '@/config/cohort';
@@ -20,6 +25,58 @@ import { cohortTypeShort } from '@/config/cohort';
 const ORDER = { supervisor: 0, guide: 1, mentor: 2, student: 3 };
 const STAFF = ['mentor', 'guide', 'supervisor'];
 const dash = (v) => v || '—';
+
+// const MemberRow = memo(function MemberRow({ m, isAdmin, onEdit, onRemove }) {
+//   const student = m.role === 'student';
+//   const withdrawn = student && m.status === 'withdrawn';
+//   return (
+//     <tr className={`border-b last:border-0 ${withdrawn ? 'opacity-60' : ''}`}>
+//       <td className="px-3 py-2 font-medium">{m.name}</td>
+//       <td className="px-3 py-2 text-muted-foreground">{m.email}</td>
+//       <td className="px-3 py-2">{ROLE_LABELS[m.role] ?? m.role}</td>
+//       <td className="px-3 py-2">{student ? dash(m.enrollmentNo) : '—'}</td>
+//       <td className="px-3 py-2">{student ? dash(m.semester) : '—'}</td>
+//       <td className="px-3 py-2">{student ? dash(m.division) : '—'}</td>
+//       <td className="px-3 py-2">{student ? dash(m.rollNumber) : '—'}</td>
+//       <td className="px-3 py-2">
+//         {student ? (
+//           <span
+//             title={m.statusNote || undefined}
+//             className={`rounded-full px-2 py-0.5 text-xs ${
+//               withdrawn ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
+//             }`}
+//           >
+//             {withdrawn ? 'Withdrawn' : 'Active'}
+//           </span>
+//         ) : (
+//           '—'
+//         )}
+//       </td>
+//       {isAdmin && (
+//         <td className="px-3 py-2 text-right whitespace-nowrap">
+//           <Button
+//             variant="ghost"
+//             size="icon-sm"
+//             title={student ? 'Edit semester, division, roll, status' : 'Change role in this cohort'}
+//             aria-label="Edit member"
+//             onClick={() => onEdit(m)}
+//           >
+//             <UserCog />
+//           </Button>
+//           <Button
+//             variant="ghost"
+//             size="icon-sm"
+//             title="Remove from cohort"
+//             aria-label="Remove from cohort"
+//             onClick={() => onRemove(m)}
+//           >
+//             <UserMinus />
+//           </Button>
+//         </td>
+//       )}
+//     </tr>
+//   );
+// });
 
 function AddMembers({ cohort, onChanged }) {
   const [q, setQ] = useState('');
@@ -136,6 +193,7 @@ export default function CohortDetail() {
   const [importOpen, setImportOpen] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [editingMember, setEditingMember] = useState(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -151,6 +209,70 @@ export default function CohortDetail() {
   useEffect(() => {
     load().catch(() => {});
   }, [load]);
+
+  useBreadcrumbLabel(cohortId, data?.cohort.name);
+
+  const members = useMemo(
+    () =>
+      data
+        ? [...data.cohort.members].sort(
+            (a, b) => ORDER[a.role] - ORDER[b.role] || a.name.localeCompare(b.name)
+          )
+        : [],
+    [data]
+  );
+  const activeStudents = useMemo(
+    () => members.filter((m) => m.role === 'student' && m.status !== 'withdrawn').length,
+    [members]
+  );
+
+  const remove = useCallback(
+    async (m) => {
+      if (!window.confirm(`Remove ${m.name} from this cohort? (Use Edit > Withdrawn to keep their history.)`)) return;
+      await removeCohortMember(cohortId, m.userId);
+      await load();
+    },
+    [cohortId, load]
+  );
+
+  // members are already loaded, so the "fetcher" searches / sorts / pages them in memory
+  const membersRef = useRef(members);
+  membersRef.current = members;
+
+  const fetchMembers = useCallback(async ({ q, sortBy, order, page, limit }) => {
+    const term = (q || '').toLowerCase();
+    let list = membersRef.current;
+    if (term) {
+      list = list.filter((m) =>
+        [m.name, m.email, m.enrollmentNo, m.division, m.rollNumber].some((v) =>
+          String(v ?? '').toLowerCase().includes(term)
+        )
+      );
+    }
+    if (sortBy) {
+      const get = (m) => (sortBy === 'role' ? ORDER[m.role] : m[sortBy]);
+      list = [...list].sort((a, b) => {
+        const c = String(get(a) ?? '').localeCompare(String(get(b) ?? ''), undefined, { numeric: true });
+        return order === 'asc' ? c : -c;
+      });
+    }
+    const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const p = Math.min(page, totalPages);
+    return { data: { rows: list.slice((p - 1) * limit, p * limit), total, totalPages, page: p } };
+  }, []);
+
+  const memberTable = useServerTable({
+    fetcher: fetchMembers,
+    defaults: { limit: 10 },
+    pageSizes: [10, 25, 50, 100],
+  });
+
+  // after add / edit / remove the members change, so refresh the table view
+  useEffect(() => {
+    memberTable.reload().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [members]);
 
   const back = (
     <Link to={`/${user.role}/cohorts`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
@@ -171,16 +293,39 @@ export default function CohortDetail() {
 
   const { cohort, myRole } = data;
   const isStudent = !isAdmin && myRole === 'student';
-  const members = [...cohort.members].sort(
-    (a, b) => ORDER[a.role] - ORDER[b.role] || a.name.localeCompare(b.name)
-  );
-  const activeStudents = members.filter((m) => m.role === 'student' && m.status !== 'withdrawn').length;
 
-  const remove = async (m) => {
-    if (!window.confirm(`Remove ${m.name} from this cohort? (Use Edit > Withdrawn to keep their history.)`)) return;
-    await removeCohortMember(cohort.id, m.userId);
-    await load();
-  };
+  const memberColumns = [
+    { key: 'name', header: 'Name', sortable: true, cell: (m) => <span className="font-medium">{m.name}</span> },
+    { key: 'email', header: 'Email', sortable: true, cell: (m) => <span className="text-muted-foreground">{m.email}</span> },
+    { key: 'role', header: 'Role', sortable: true, cell: (m) => ROLE_LABELS[m.role] ?? m.role },
+    { key: 'enrollmentNo', header: 'Enrollment', cell: (m) => (m.role === 'student' ? dash(m.enrollmentNo) : '—') },
+    { key: 'semester', header: 'Sem', cell: (m) => (m.role === 'student' ? dash(m.semester) : '—') },
+    { key: 'division', header: 'Div', cell: (m) => (m.role === 'student' ? dash(m.division) : '—') },
+    { key: 'rollNumber', header: 'Roll', cell: (m) => (m.role === 'student' ? dash(m.rollNumber) : '—') },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (m) => {
+        if (m.role !== 'student') return '—';
+        const withdrawn = m.status === 'withdrawn';
+        return (
+          <span
+            title={m.statusNote || undefined}
+            className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${
+              withdrawn ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
+            }`}
+          >
+            {withdrawn ? 'Withdrawn' : 'Active'}
+          </span>
+        );
+      },
+    },
+  ];
+
+  const memberActions = [
+    { label: 'Edit member', icon: UserCog, onClick: (m) => setEditingMember(m) },
+    { label: 'Remove from cohort', icon: UserMinus, variant: 'destructive', onClick: (m) => remove(m) },
+  ];
 
   const subtitle = [
     cohortTypeShort(cohort.type),
@@ -251,100 +396,60 @@ export default function CohortDetail() {
         </CardContent>
       </Card>
 
-      <Card className={isStudent ? 'hidden' : undefined}>
-        <CardHeader>
-          <CardTitle>Members ({members.length})</CardTitle>
-          <CardDescription>
-            {activeStudents} active students · Staff types enabled:{' '}
-            {cohort.staffRoles.map((r) => ROLE_LABELS[r]).join(', ')}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {isAdmin && <AddMembers cohort={cohort} onChanged={load} />}
-          <div className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-max text-sm">
-              <thead className="border-b bg-muted text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Name</th>
-                  <th className="px-3 py-2 font-medium">Email</th>
-                  <th className="px-3 py-2 font-medium">Role</th>
-                  <th className="px-3 py-2 font-medium">Enrollment</th>
-                  <th className="px-3 py-2 font-medium">Sem</th>
-                  <th className="px-3 py-2 font-medium">Div</th>
-                  <th className="px-3 py-2 font-medium">Roll</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  {isAdmin && <th className="px-3 py-2" />}
-                </tr>
-              </thead>
-              <tbody>
-                {members.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-3 py-8 text-center text-muted-foreground">
-                      No members yet.
-                    </td>
-                  </tr>
-                )}
-                {members.map((m) => {
-                  const student = m.role === 'student';
-                  const withdrawn = student && m.status === 'withdrawn';
-                  return (
-                    <tr key={m.userId} className={`border-b last:border-0 ${withdrawn ? 'opacity-60' : ''}`}>
-                      <td className="px-3 py-2 font-medium">{m.name}</td>
-                      <td className="px-3 py-2 text-muted-foreground">{m.email}</td>
-                      <td className="px-3 py-2">{ROLE_LABELS[m.role] ?? m.role}</td>
-                      <td className="px-3 py-2">{student ? dash(m.enrollmentNo) : '—'}</td>
-                      <td className="px-3 py-2">{student ? dash(m.semester) : '—'}</td>
-                      <td className="px-3 py-2">{student ? dash(m.division) : '—'}</td>
-                      <td className="px-3 py-2">{student ? dash(m.rollNumber) : '—'}</td>
-                      <td className="px-3 py-2">
-                        {student ? (
-                          <span
-                            title={m.statusNote || undefined}
-                            className={`rounded-full px-2 py-0.5 text-xs ${
-                              withdrawn ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'
-                            }`}
-                          >
-                            {withdrawn ? 'Withdrawn' : 'Active'}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      {isAdmin && (
-                        <td className="px-3 py-2 text-right whitespace-nowrap">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            title={student ? 'Edit semester, division, roll, status' : 'Change role in this cohort'}
-                            aria-label="Edit member"
-                            onClick={() => setEditingMember(m)}
-                          >
-                            <UserCog />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            title="Remove from cohort"
-                            aria-label="Remove from cohort"
-                            onClick={() => remove(m)}
-                          >
-                            <UserMinus />
-                          </Button>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+      {!isStudent && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold">
+              Members
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                {members.length}
+              </span>
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {activeStudents} active students · Staff types enabled:{' '}
+              {cohort.staffRoles.map((r) => ROLE_LABELS[r]).join(', ')}
+            </p>
           </div>
-        </CardContent>
-      </Card>
 
-    {cohort.features?.projects && <ProjectsSection cohort={cohort} myRole={myRole} isAdmin={isAdmin} />}
+          <DataTable
+            toolbarRight={
+              isAdmin && (
+                <Button className="w-full sm:w-auto" onClick={() => setAddOpen(true)}>
+                  <UserPlus data-icon="inline-start" />
+                  Add member
+                </Button>
+              )
+            }
+            table={{ ...memberTable, reload: load }}
+            columns={memberColumns}
+            rowKey="userId"
+            rowActions={isAdmin ? memberActions : undefined}
+            actionsHeader=""
+            actionsWidth={96}
+            searchPlaceholder="Search members…"
+            emptyText="No members yet."
+          />
+        </section>
+      )}
+
+      {cohort.features?.projects && <PodsSummary cohort={cohort} myRole={myRole} isAdmin={isAdmin} />}
 
       {isAdmin && (
-        <>
+            <>
+          <Dialog open={addOpen} onOpenChange={setAddOpen}>
+            <DialogContent className="sm:max-w-lg">
+              <DialogHeader>
+                <DialogTitle>Add member</DialogTitle>
+                <DialogDescription>
+                  Search any user by name or email. You can add several without closing this.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="max-h-[60vh] overflow-y-auto pr-1">
+                <AddMembers cohort={cohort} onChanged={load} />
+              </div>
+            </DialogContent>
+          </Dialog>
+
           <CohortForm open={editOpen} onOpenChange={setEditOpen} cohort={cohort} onSaved={load} />
           <ImportStudentsDialog
             open={importOpen}

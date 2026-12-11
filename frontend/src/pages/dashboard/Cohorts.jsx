@@ -16,7 +16,7 @@ import { cohortTypeShort } from '@/config/cohort';
 const Chips = ({ roles = [] }) => (
   <div className="flex flex-wrap gap-1">
     {roles.map((r) => (
-      <span key={r} className="rounded-full bg-muted px-2 py-0.5 text-xs">
+      <span key={r} className="rounded-full bg-muted px-2 py-0.5 text-xs whitespace-nowrap">
         {ROLE_LABELS[r] ?? r}
       </span>
     ))}
@@ -46,11 +46,14 @@ function AdminCohorts() {
       header: 'Cohort',
       sortable: true,
       cell: (c) => (
-        <Link to={`/${user.role}/cohorts/${c.id}`} className="font-medium hover:underline">
-          {c.name}
-              {c.academicYear && <span className="ml-2 text-xs text-muted-foreground">{c.academicYear}</span>}
+        <Link
+          to={`/${user.role}/cohorts/${c.id}`}
+          className="flex min-w-[10rem] flex-wrap items-center gap-x-2 gap-y-1 font-medium hover:underline"
+        >
+          <span className="break-words">{c.name}</span>
+          {c.academicYear && <span className="text-xs text-muted-foreground">{c.academicYear}</span>}
           {cohortTypeShort(c.type) && (
-            <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">{cohortTypeShort(c.type)}</span>
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium">{cohortTypeShort(c.type)}</span>
           )}
         </Link>
       ),
@@ -61,14 +64,18 @@ function AdminCohorts() {
     {
       key: 'tools',
       header: 'Tools',
-      cell: (c) => `${Object.values(c.features ?? {}).filter(Boolean).length} enabled`,
+      cell: (c) => (
+        <span className="whitespace-nowrap">
+          {Object.values(c.features ?? {}).filter(Boolean).length} enabled
+        </span>
+      ),
     },
     {
       key: 'status',
       header: 'Status',
       cell: (c) => (
         <span
-          className={`rounded-full px-2 py-0.5 text-xs ${
+            className={`rounded-full px-2 py-0.5 text-xs whitespace-nowrap ${
             c.status === 'active' ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
           }`}
         >
@@ -80,7 +87,9 @@ function AdminCohorts() {
       key: 'createdAt',
       header: 'Created',
       sortable: true,
-      cell: (c) => <span className="text-muted-foreground">{new Date(c.createdAt).toLocaleDateString()}</span>,
+      cell: (c) => (
+        <span className="whitespace-nowrap text-muted-foreground">{new Date(c.createdAt).toLocaleDateString()}</span>
+      ),
     },
   ];
 
@@ -100,13 +109,14 @@ function AdminCohorts() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <PageHeader
         title="Cohorts"
         description={`${table.total.toLocaleString()} ${table.total === 1 ? 'cohort' : 'cohorts'} found`}
       />
       <DataTable
-        table={table}
+        // table={table}
+                table={table}
         columns={columns}
         rowActions={rowActions}
         actionsWidth={120}
@@ -114,6 +124,7 @@ function AdminCohorts() {
         emptyText="No cohorts yet. Create the first one."
         filters={
           <FilterSelect
+            className="w-full sm:w-auto"
             label="Statuses"
             value={table.filters.status}
             onChange={(v) => table.setFilter('status', v)}
@@ -124,7 +135,7 @@ function AdminCohorts() {
           />
         }
         toolbarRight={
-          <Button onClick={() => open(null)}>
+              <Button className="w-full sm:w-auto" onClick={() => open(null)}>
             <Plus data-icon="inline-start" />
             New cohort
           </Button>
@@ -152,18 +163,18 @@ function MyCohorts() {
   }, []);
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <PageHeader title="My cohorts" description="Groups you are part of" />
       {error && <p className="text-sm text-destructive">{error}</p>}
       {rows && rows.length === 0 && (
         <p className="text-sm text-muted-foreground">You are not in any cohort yet.</p>
       )}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {(rows ?? []).map((c) => (
-          <Link key={c.id} to={`/${user.role}/cohorts/${c.id}`}>
-            <Card className="h-full transition-colors hover:bg-muted/40">
+          <Link key={c.id} to={`/${user.role}/cohorts/${c.id}`} className="min-w-0">
+            <Card className="h-full min-w-0 transition-colors hover:bg-muted/40">
               <CardHeader>
-                <CardTitle>{c.name}</CardTitle>
+                <CardTitle className="break-words">{c.name}</CardTitle>
                 <CardDescription>
                   {[c.academicYear, `${c.studentCount} students`, `${c.memberCount} members`]
                     .filter(Boolean)

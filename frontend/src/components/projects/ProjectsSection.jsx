@@ -24,6 +24,8 @@ import {
   updatePodPermissions,
   updateProject,
 } from '@/services/apis/projectService';
+import DataTable from '@/components/DataTable';
+import useServerTable from '@/hooks/useServerTable';
 
 /* ------------------------------------------------------------------ */
 /* The form. Mounted fresh every time the dialog opens (see key below), */
@@ -119,28 +121,26 @@ function PodForm({ cohort, label, project, isStaff, onSaved, onClose }) {
       </DialogHeader>
 
       <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
-        {can('title') && (
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Pod name</label>
-            <Input
-              ref={titleRef}
-              defaultValue={project?.title ?? ''}
-              placeholder="e.g. your project name or research paper title"
-            />
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium">Pod name</label>
+          <Input
+            ref={titleRef}
+            disabled={!can('title')}
+            defaultValue={project?.title ?? ''}
+            placeholder="e.g. your project name or research paper title"
+          />
+        </div>
 
-        {can('description') && (
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Description</label>
-            <textarea
-              ref={descRef}
-              rows={2}
-              defaultValue={project?.description ?? ''}
-              className="w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-            />
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium">Description</label>
+          <textarea
+            ref={descRef}
+            rows={2}
+            disabled={!can('description')}
+            defaultValue={project?.description ?? ''}
+            className="w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30"
+          />
+        </div>
 
         {needPeople &&
           (ready ? (
@@ -160,34 +160,56 @@ function PodForm({ cohort, label, project, isStaff, onSaved, onClose }) {
             <p className="py-6 text-center text-sm text-muted-foreground">Loading people…</p>
           ))}
 
-        {can('details') && (
+            {!needPeople && project && (
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">Details</label>
-            {details.map((d, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <Input
-                  className="w-2/5"
-                  value={d.label}
-                  onChange={(e) => setDetail(i, { label: e.target.value })}
-                  placeholder="e.g. PDF name"
-                />
-                <Input value={d.value} onChange={(e) => setDetail(i, { value: e.target.value })} placeholder="Value" />
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Remove detail"
-                  onClick={() => setDetails((list) => list.filter((_, idx) => idx !== i))}
-                >
-                  <X />
-                </Button>
-              </div>
-            ))}
-            <Button variant="outline" size="sm" onClick={() => setDetails((list) => [...list, { label: '', value: '' }])}>
-              <Plus data-icon="inline-start" />
-              Add detail
-            </Button>
+            <label className="text-sm font-medium">Partners</label>
+            <div className="min-h-9 rounded-lg border border-input px-2.5 py-1.5 text-sm opacity-50">
+              {project.members.length ? project.members.map((m) => m.name).join(', ') : '—'}
+            </div>
           </div>
         )}
+
+        <div className="space-y-1.5">
+          <label className="text-sm font-medium">Details</label>
+          {details.map((d, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <Input
+                className="w-2/5"
+                disabled={!can('details')}
+                value={d.label}
+                onChange={(e) => setDetail(i, { label: e.target.value })}
+                placeholder="e.g. PDF name"
+              />
+              <Input
+                disabled={!can('details')}
+                value={d.value}
+                onChange={(e) => setDetail(i, { value: e.target.value })}
+                placeholder="Value"
+              />
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Remove detail"
+                disabled={!can('details')}
+                onClick={() => setDetails((list) => list.filter((_, idx) => idx !== i))}
+              >
+                <X />
+              </Button>
+            </div>
+          ))}
+          {!can('details') && details.length === 0 && (
+            <Input disabled placeholder="No details" />
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!can('details')}
+            onClick={() => setDetails((list) => [...list, { label: '', value: '' }])}
+          >
+            <Plus data-icon="inline-start" />
+            Add detail
+          </Button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -328,119 +350,212 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
       setError(err.response?.data?.message || 'Could not load');
       throw err;
     }
-  }, [cohort.id]);
+   }, [cohort.id]);
 
   useEffect(() => {
     load().catch(() => {});
   }, [load]);
 
-  const remove = async (p) => {
-    if (!window.confirm(`Delete "${p.title}"?`)) return;
+  const removePod = async (p) => {
     try {
       await deleteProject(cohort.id, p.id);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not delete');
-      return;
+      throw err; // gives the row button its error state
     }
     await load().catch(() => {});
   };
+
+  // pods are already loaded, so the "fetcher" searches / sorts / pages them in memory
+  const itemsRef = useRef([]);
+  itemsRef.current = items ?? [];
+
+  const fetchPods = useCallback(async ({ q, sortBy, order, page, limit }) => {
+    const term = (q || '').toLowerCase();
+    let list = itemsRef.current;
+    if (term) {
+      list = list.filter((p) =>
+        [p.title, p.description, ...p.members.map((m) => m.name), ...p.staff.map((s) => s.name)].some((v) =>
+          String(v ?? '').toLowerCase().includes(term)
+        )
+      );
+    }
+    if (sortBy) {
+      const get = (p) => (sortBy === 'students' ? p.members.length : p[sortBy]);
+      list = [...list].sort((a, b) => {
+        const c = String(get(a) ?? '').localeCompare(String(get(b) ?? ''), undefined, { numeric: true });
+        return order === 'asc' ? c : -c;
+      });
+    }
+    const total = list.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const p = Math.min(page, totalPages);
+    return { data: { rows: list.slice((p - 1) * limit, p * limit), total, totalPages, page: p } };
+  }, []);
+
+  const podTable = useServerTable({
+    fetcher: fetchPods,
+    defaults: { limit: 10 },
+    pageSizes: [10, 25, 50, 100],
+  });
+
+  // after create / edit / delete the list changes, so refresh the table view
+  useEffect(() => {
+    podTable.reload().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
 
   // a student with no pod yet can create one (while the form is open); a student already in a pod cannot
   const noPodYet = !isStaff && items !== null && items.length === 0;
   const canCreate = noPodYet && cohort.podFormOpen !== false;
 
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div className="space-y-1">
-          <CardTitle>
-            {label}s{items ? ` (${items.length})` : ''}
-          </CardTitle>
-          <CardDescription>{isStaff ? 'All pods in this cohort.' : 'Your pod.'}</CardDescription>
+  const columns = [
+    {
+      key: 'title',
+      header: 'Pod',
+      sortable: true,
+      cell: (p) => (
+        <div className="min-w-48 max-w-64">
+          <p className="font-medium break-words">{p.title}</p>
+          {p.description && <p className="text-xs break-words text-muted-foreground">{p.description}</p>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {isStaff && cohort.podFormToken && (
-            <Button size="sm" variant="outline" onClick={copyLink} successText="Copied">
-              <Link2 data-icon="inline-start" />
-              Copy form link
-            </Button>
+      ),
+    },
+    {
+      key: 'students',
+      header: 'Students',
+      sortable: true,
+      cell: (p) => (
+        <div className="min-w-44">
+          <p className="mb-1 text-xs text-muted-foreground">
+            {p.members.length} {p.members.length === 1 ? 'student' : 'students'}
+          </p>
+          {p.members.length ? (
+            <ol  className="space-y-0.5">
+              {p.members.map((m) => (
+                <li key={m.userId} className="flex items-center gap-1.5">
+                  <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50" />
+                  {m.name}
+                </li>
+              ))}
+            </ol >
+          ) : (
+            '—'
           )}
-          {isStaff || canCreate ? (
-            <Button size="sm" onClick={() => openDialog()}>
-              <Plus data-icon="inline-start" />
-              New {label.toLowerCase()}
-            </Button>
-          ) : noPodYet ? (
-            <span className="text-xs text-muted-foreground">Pod form closed</span>
-          ) : null}
         </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {items?.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            {isStaff
-              ? 'Nothing here yet.'
+      ),
+    },
+    ...(isStaff
+      ? [
+          {
+            key: 'staff',
+            header: 'Staff',
+            cell: (p) =>
+              p.staff.length ? (
+                <ul className="min-w-40 space-y-0.5">
+                  {p.staff.map((s) => (
+                    <li key={s.userId}>
+                      {s.name}{' '}
+                      <span className="text-xs text-muted-foreground">({ROLE_LABELS[s.role] ?? s.role})</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                '—'
+              ),
+          },
+        ]
+      : []),
+    {
+      key: 'details',
+      header: 'Details',
+      cell: (p) =>
+        p.details.length ? (
+          <dl className="min-w-48 space-y-0.5">
+            {p.details.map((d, i) => (
+              <div key={i} className="flex gap-1.5">
+                <dt className="shrink-0 text-muted-foreground">{d.label}:</dt>
+                <dd className="break-words">{d.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          '—'
+        ),
+    },
+  ];
+
+  const rowActions = [
+    {
+      label: 'Student edit settings',
+      icon: SlidersHorizontal,
+      show: (p) => isStaff && !!p.studentEdit,
+      onClick: (p) => setPermOpen(p.id),
+    },
+    { label: 'Edit', icon: Pencil, show: (p) => p.canEdit, onClick: (p) => openDialog(p) },
+    {
+      label: 'Delete',
+      icon: Trash2,
+      variant: 'destructive',
+      show: (p) => p.canDelete,
+      confirm: 'Delete this pod?',
+      onClick: (p) => removePod(p),
+    },
+  ];
+
+  const permPod = items?.find((p) => p.id === permOpen);
+
+  return (
+    <div className="space-y-3">
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      <DataTable
+        table={{ ...podTable, reload: load }}
+        columns={columns}
+        rowKey="id"
+        rowActions={rowActions}
+        actionsHeader=""
+        actionsWidth={130}
+        searchable={isStaff}
+        searchPlaceholder="Search pods, students or staff…"
+        emptyText={
+          items === null
+            ? 'Loading…'
+            : isStaff
+              ? 'No pods yet. Create the first one.'
               : cohort.podFormOpen !== false
                 ? 'You are not in a pod yet. Click New pod to create yours.'
-                : 'You are not in a pod yet. Pod creation is closed right now.'}
-          </p>
-        )}
-        {items?.map((p) => (
-          <div key={p.id} className="space-y-2 rounded-lg border p-3 text-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="font-medium">{p.title}</p>
-                {p.description && <p className="text-muted-foreground">{p.description}</p>}
-              </div>
-              <div className="flex shrink-0">
-                {isStaff && p.studentEdit && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Student edit settings"
-                    onClick={() => setPermOpen(permOpen === p.id ? null : p.id)}
-                  >
-                    <SlidersHorizontal />
-                  </Button>
-                )}
-                {p.canEdit && (
-                  <Button variant="ghost" size="icon-sm" aria-label="Edit" onClick={() => openDialog(p)}>
-                    <Pencil />
-                  </Button>
-                )}
-                {p.canDelete && (
-                  <Button variant="ghost" size="icon-sm" aria-label="Delete" onClick={() => remove(p)}>
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            </div>
-            <p>
-              <span className="text-muted-foreground">Students: </span>
-              {p.members.length ? p.members.map((m) => m.name).join(', ') : '—'}
-            </p>
-            {p.staff.length > 0 && (
-              <p>
-                <span className="text-muted-foreground">Staff: </span>
-                {p.staff.map((s) => `${s.name} (${ROLE_LABELS[s.role] ?? s.role})`).join(', ')}
-              </p>
+                : 'You are not in a pod yet. Pod creation is closed right now.'
+        }
+        toolbarRight={
+          <>
+            {isStaff && cohort.podFormToken && (
+              <Button variant="outline" onClick={copyLink} successText="Copied">
+                <Link2 data-icon="inline-start" />
+                Copy form link
+              </Button>
             )}
-            {isStaff && p.studentEdit && permOpen === p.id && (
-              <PermissionsPanel cohort={cohort} pod={p} onChanged={load} />
-            )}
-            {p.details.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {p.details.map((d, i) => (
-                  <span key={i} className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                    {d.label}: {d.value}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </CardContent>
+            {isStaff || canCreate ? (
+              <Button onClick={() => openDialog()}>
+                <Plus data-icon="inline-start" />
+                New {label.toLowerCase()}
+              </Button>
+            ) : noPodYet ? (
+              <span className="text-xs text-muted-foreground">Pod form closed</span>
+            ) : null}
+          </>
+        }
+      />
+
+      <Dialog open={!!permPod} onOpenChange={(o) => !o && setPermOpen(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Student edit settings</DialogTitle>
+            <DialogDescription>{permPod?.title}</DialogDescription>
+          </DialogHeader>
+          {permPod && <PermissionsPanel cohort={cohort} pod={permPod} onChanged={load} />}
+        </DialogContent>
+      </Dialog>
 
       <ProjectDialog
         dlg={dlg}
@@ -450,6 +565,6 @@ export default function ProjectsSection({ cohort, myRole, isAdmin }) {
         isStaff={isStaff}
         onSaved={load}
       />
-    </Card>
+    </div>
   );
 }
